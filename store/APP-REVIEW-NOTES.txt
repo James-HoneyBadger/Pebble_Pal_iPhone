@@ -1,6 +1,6 @@
 Pebble Pal 1.0 (build 2) is a native iPhone virtual pet game by James Temple.
 
-1. Physical-device demonstration: the owner has tested the app on an iPhone 17 Pro and approved its gameplay. A recording starting from app launch will be attached after capture.
+1. Physical-device demonstration: the owner has tested the app on an iPhone 17 Pro and approved its gameplay. A 90-second physical-device screen recording demonstrates care actions, mini-games, customization, journal entries, renaming, and reset.
 2. Purpose and audience: a casual, offline virtual pebble companion game for players who enjoy caring for a companion, collecting styles and playing simple mini-games.
 3. Setup and access: no login or setup is required. Launch the app, name your pet, use the care buttons and snack picker, play rock-paper-scissors or gem match in Play, customize your pet in Style, and view progress in Journal. Higher-level snacks and accessories unlock through gameplay. Settings include sound controls and reset.
 4. External services: none. The app uses native Apple frameworks and device-local storage. No third-party SDKs, analytics, advertisements or accounts.
