@@ -13,7 +13,8 @@
 - [x] Model smoke and save-recovery tests
 - [x] Release simulator compilation and launch
 - [x] Development-signed device archive and installation on iPhone 17 Pro
-- [ ] Physical-device gameplay, background/relaunch, save and accessibility checks
+- [x] Owner hands-on physical-device gameplay checks and approval (December 15, 2026)
+- [ ] Explicit background/relaunch, save and accessibility checks if not covered in owner testing
 - [ ] Physical-device screen recording and screenshots
 - [ ] App Store distribution export, validation and upload
 - [ ] Confirm app record bundle ID, privacy and pricing, then submit for review
