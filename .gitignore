@@ -1,5 +1,6 @@
-node_modules/
 .DS_Store
+build/
 DerivedData/
-xcuserdata/
 *.xcuserstate
+xcuserdata/
+.swiftpm/
