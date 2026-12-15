@@ -1,24 +1,20 @@
 # Pebble Pal for iPhone
 
-A pocket pet rock by James Temple. Name your rock, care for it, play mini-games and keep a journal.
+A pocket pet rock by James Temple. Name your rock, care for it, play mini-games, unlock accessories and keep a journal.
 
-This personal iPhone project starts from [PebblePal 1.2.1](https://github.com/HoneyBadgerUniverseLLC/PebblePal/tree/6ccf73d1ceb214d0c1fba89ce579b42d1827293f). The original MIT license and copyright are in [LICENSE](LICENSE). Version 1.2.1 build 1 is the development baseline.
+The native SwiftUI edition is a personal project based on the separate MIT-licensed [PebblePal project](https://github.com/HoneyBadgerUniverseLLC/PebblePal). The original copyright and license remain in LICENSE.
 
-## Run on an iPhone
+## Build
 
-Use a Mac with Xcode, Node.js 22 or newer and npm.
+Open `PebblePal.xcodeproj` in Xcode. Select the PebblePal scheme and an iPhone running iOS 17 or newer. The release bundle identifier is `com.jamestemple.pebblepal`. The older Capacitor baseline is retained for reference; it is not the native release target.
+
+Run the model tests:
 
 ```sh
-npm ci
-npm test
-npm run sync
-open ios/App/App.xcodeproj
+swiftc PebblePal/Pet.swift Tests/main.swift -o /tmp/pebble-tests
+/tmp/pebble-tests
 ```
 
-Choose the App scheme and an iPhone simulator. For a physical iPhone, choose your signing team in Xcode and verify the bundle ID `com.jamestemple.pebblepal`. The minimum deployment target is iOS 15. Both configurations use portrait orientation and device family 1.
+## Distribution
 
-Edit the game in `www/` and run `npm run sync` before rebuilding. The game uses the same save format as 1.2.1. The new bundle ID gives this app separate storage, so an existing rock from another installation will not appear automatically.
-
-## Phone checks
-
-Complete the tutorial, name the rock, feed it, background the app and reopen it. Check the name and journal after a cold launch. Check haptics, reminder permission, notification delivery and rock card saving on a physical iPhone before distribution.
+Version 1.0 is being prepared for the App Store at a planned US price of $3.99, with no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md. Approval and availability are pending.

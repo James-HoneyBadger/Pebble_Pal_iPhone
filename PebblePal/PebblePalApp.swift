@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 import AudioToolbox
 
@@ -6,22 +7,25 @@ import AudioToolbox
     @Published var pet: Pet
     @Published var message = "Hello, friend!"
     @Published var storageError = false
+    @Published var recoveredSave = false
+    private var unreadableSave = false
     @AppStorage("soundEnabled") var sound = true
     private let url: URL
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         url = base.appendingPathComponent("PebblePal/pet.json")
-        if FileManager.default.fileExists(atPath: url.path) {
-            do { pet = try JSONDecoder().decode(Pet.self, from: Data(contentsOf: url)) }
-            catch { pet = Pet(); storageError = true }
-        } else { pet = Pet() }
+        let loaded = PetPersistence.load(from: url)
+        pet = loaded.pet
+        recoveredSave = loaded.recovered
+        unreadableSave = loaded.unreadable
+        storageError = loaded.unreadable
         pet.visit(); save()
     }
     func save() {
-        guard !storageError else { return }
+        guard !unreadableSave else { return }
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(pet).write(to: url, options: .atomic)
+            try PetPersistence.save(pet, to: url)
+            storageError = false
         } catch { storageError = true }
     }
     func act(_ care: Care, snack: Snack? = nil) {
@@ -31,15 +35,23 @@ import AudioToolbox
     }
     func tick() { pet.advance(); save() }
     func visit() { pet.visit(); save() }
-    func reset() { pet = Pet(); message = "Hello, friend!"; storageError = false; save() }
+    func reset() {
+        do {
+            try PetPersistence.reset(at: url)
+            pet = Pet(); message = "Hello, friend!"
+            storageError = false; unreadableSave = false; recoveredSave = false; save()
+        } catch { storageError = true }
+    }
 }
 
 @main struct PebblePalApp: App {
     @StateObject private var store = PetStore()
     @Environment(\.scenePhase) var phase
+    let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
     var body: some Scene {
         WindowGroup {
             RootView().environmentObject(store)
+                .onReceive(timer) { _ in if phase == .active { store.tick() } }
                 .onChange(of: phase) { _, value in
                     if value == .active { store.visit() } else { store.save() }
                 }
@@ -84,8 +96,10 @@ struct RockView: View {
                     else { ZStack { Circle().fill(.white).frame(width:30,height:30); Circle().fill(.black).frame(width:15,height:15).offset(x:2,y:1) } }
                 }
             }.offset(y:-8)
-            Image(systemName: pet.happiness < 30 ? "mouth" : "face.smiling.inverse")
-                .font(.system(size: 23)).foregroundStyle(.black.opacity(0.7)).offset(y:25)
+            Path { p in
+                p.move(to: CGPoint(x: 2, y: pet.happiness < 30 ? 18 : 4))
+                p.addQuadCurve(to: CGPoint(x: 30, y: pet.happiness < 30 ? 18 : 4), control: CGPoint(x: 16, y: pet.happiness < 30 ? -4 : 26))
+            }.stroke(.black.opacity(0.8), style: StrokeStyle(lineWidth: 3, lineCap: .round)).frame(width: 32, height: 22).offset(y:25)
             if pet.accessory != "None" { Text(["Top Hat":"🎩","Bow":"🎀","Crown":"👑","Shades":"🕶️"][pet.accessory] ?? "🌸").font(.system(size:45)).offset(y: pet.accessory == "Shades" ? -7 : -69) }
         }.frame(height: 180).accessibilityHidden(true)
     }
@@ -109,7 +123,6 @@ struct HomeView: View {
     @State private var rename = false
     @State private var draft = ""
     @State private var reset = false
-    let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
     var p: Pet { store.pet }
     var body: some View {
         NavigationStack {
@@ -141,7 +154,10 @@ struct HomeView: View {
                             }.buttonStyle(.plain).disabled(p.sleeping && action != .sleep && action != .pet)
                         }
                     }
-                    if store.storageError { Text("Save unavailable. Your previous file has been preserved.").foregroundStyle(.red) }
+                    if store.storageError {
+                        VStack { Text("Save unavailable. Existing files are preserved.").foregroundStyle(.red); Button("Retry save") { store.save() } }
+                    }
+                    if store.recoveredSave { Text("Recovered your pal from the previous saved copy.").font(.footnote).foregroundStyle(.secondary) }
                 }.padding()
             }.navigationTitle("Pebble Pal").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -171,14 +187,14 @@ struct HomeView: View {
                         }.navigationTitle("Choose a snack").toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { snacks = false } } }
                     }.presentationDetents([.medium,.large])
                 }
-                .onReceive(timer) { _ in store.tick() }
+
         }
     }
     var sceneColor: Color {
         switch p.scene { case "Beach": .yellow.opacity(0.2); case "Space": .indigo.opacity(0.25); default: .teal.opacity(0.16) }
     }
     func stat(_ title: String,_ icon: String,_ v:Double,_ color:Color) -> some View {
-        HStack { Label(title,systemImage:icon).font(.subheadline).frame(width:120,alignment:.leading); ProgressView(value:v,total:100).tint(color); Text("\(Int(v))").monospacedDigit().font(.caption).frame(width:28) }.accessibilityElement(children:.combine)
+        HStack { Label(title,systemImage:icon).font(.subheadline).frame(minWidth:100,alignment:.leading); ProgressView(value:v,total:100).tint(color); Text("\(Int(v))").monospacedDigit().font(.caption) }.accessibilityElement(children:.combine)
     }
 }
 struct GamesView: View {

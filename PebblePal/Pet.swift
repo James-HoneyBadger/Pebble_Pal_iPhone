@@ -108,3 +108,35 @@ struct Pet: Codable {
         record(win ? "Won a game!" : "Played a game."); return true
     }
 }
+
+/// Save atomically and keep the previous valid state for crash/corruption recovery.
+enum PetPersistence {
+    static func backup(_ url: URL) -> URL { url.appendingPathExtension("backup") }
+    static func load(from url: URL) -> (pet: Pet, recovered: Bool, unreadable: Bool) {
+        let fm = FileManager.default
+        for candidate in [url, backup(url)] {
+            if let data = try? Data(contentsOf: candidate),
+               let pet = try? JSONDecoder().decode(Pet.self, from: data),
+               pet.level > 0, pet.level <= 1_000_000, pet.xp >= 0, pet.xp < pet.neededXP,
+               [pet.happiness, pet.fullness, pet.energy, pet.cleanliness, pet.bond].allSatisfy({ $0.isFinite && (0...100).contains($0) }) {
+                return (pet, candidate != url, false)
+            }
+        }
+        return (Pet(), false, fm.fileExists(atPath: url.path) || fm.fileExists(atPath: backup(url).path))
+    }
+    static func save(_ pet: Pet, to url: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let previous = try? Data(contentsOf: url),
+           (try? JSONDecoder().decode(Pet.self, from: previous)) != nil {
+            try previous.write(to: backup(url), options: .atomic)
+        }
+        try JSONEncoder().encode(pet).write(to: url, options: .atomic)
+    }
+    static func reset(at url: URL) throws {
+        let fm = FileManager.default
+        for candidate in [backup(url), url] where fm.fileExists(atPath: candidate.path) {
+            try fm.removeItem(at: candidate)
+        }
+    }
+}
