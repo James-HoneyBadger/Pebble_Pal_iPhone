@@ -1,7 +1,7 @@
 # App Review preparation — 1.0 build 2
 
 1. Physical recording: launch the installed iPhone build; name your pal, feed it, polish it, pet it, play rock-paper-scissors and gem match, choose a style, open the journal, demonstrate sleep/wake and relaunch persistence. Record only after physical testing. No accounts, community features or in-app purchases.
-2. Purpose: a casual, offline virtual pet rock and collection game for players who enjoy low-pressure games and personalization.
+2. Purpose: a casual, offline virtual pebble companion and collection game for players who enjoy low-pressure games and personalization.
 3. Access: all main features are available without login or network access. Higher-level styles and snacks unlock through gameplay.
 4. Technology: native SwiftUI, Foundation, UIKit and local iOS storage. No external services or third-party SDKs.
 5. Same gameplay in all regions.

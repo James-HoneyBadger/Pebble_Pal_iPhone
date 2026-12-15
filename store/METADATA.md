@@ -1,8 +1,8 @@
 # App Store metadata — Pebble Pal 1.0
 
 - Name: Pebble Pal (subject to the existing App Store Connect record)
-- Subtitle: Your little pet rock
-- Keywords: pet rock,virtual pet,casual,offline,mini games,collect,relax,companion
+- Subtitle: Your little pebble companion
+- Keywords: pebble,virtual pet,casual,offline,mini games,collect,relax,companion
 - US price: $3.99, one-time purchase
 - Primary category: Games
 - Suggested subcategory: Casual
