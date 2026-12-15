@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1a1a2e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:">
+  <title>🪨 My Pebble Pal</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-container">
+    <header>
+      <h1>🪨 My Pebble Pal</h1>
+      <div id="rock-name-display">
+        <span id="name-label">Rocky</span>
+        <button id="rename-btn" title="Rename" aria-label="Rename your rock">✏️</button>
+        <button id="settings-btn" title="Settings" aria-label="Open settings">⚙️</button>
+      </div>
+      <div id="header-meta">
+        <span id="age-display">Age: <span id="age">0</span> days</span>
+        <span class="meta-sep">·</span>
+        <span id="level-display">Lv. <span id="level">1</span></span>
+        <div id="xp-bar-wrap" title="Experience"><div id="xp-bar"></div></div>
+        <span id="xp-text">0 / 50 XP</span>
+        <span class="meta-sep">·</span>
+        <span id="streak-display" title="Daily streak">🔥 <span id="streak-days">0</span>d</span>
+      </div>
+    </header>
+
+    <div id="main-area">
+      <!-- Left: Stats + Trophies -->
+      <div id="left-panel">
+        <div id="stats-panel" class="panel">
+          <h2>Stats</h2>
+          <div class="stat">
+            <label>😊 Happiness</label>
+            <div class="stat-bar" role="progressbar" aria-label="Happiness" aria-valuenow="80" aria-valuemin="0" aria-valuemax="100"><div class="stat-fill happiness-fill" id="happiness-bar"></div></div>
+            <span class="stat-value" id="happiness-val">80</span>
+          </div>
+          <div class="stat">
+            <label>🍔 Fullness</label>
+            <div class="stat-bar" role="progressbar" aria-label="Fullness" aria-valuenow="70" aria-valuemin="0" aria-valuemax="100"><div class="stat-fill fullness-fill" id="fullness-bar"></div></div>
+            <span class="stat-value" id="fullness-val">70</span>
+          </div>
+          <div class="stat">
+            <label>⚡ Energy</label>
+            <div class="stat-bar" role="progressbar" aria-label="Energy" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"><div class="stat-fill energy-fill" id="energy-bar"></div></div>
+            <span class="stat-value" id="energy-val">100</span>
+          </div>
+          <div class="stat">
+            <label>✨ Cleanliness</label>
+            <div class="stat-bar" role="progressbar" aria-label="Cleanliness" aria-valuenow="90" aria-valuemin="0" aria-valuemax="100"><div class="stat-fill cleanliness-fill" id="cleanliness-bar"></div></div>
+            <span class="stat-value" id="cleanliness-val">90</span>
+          </div>
+          <div class="stat">
+            <label>❤️ Bond</label>
+            <div class="stat-bar" role="progressbar" aria-label="Bond" aria-valuenow="10" aria-valuemin="0" aria-valuemax="100"><div class="stat-fill bond-fill" id="bond-bar"></div></div>
+            <span class="stat-value" id="bond-val">10</span>
+          </div>
+        </div>
+
+        <div id="achievements-panel" class="panel">
+          <h2>Trophies <span id="trophy-count">0/20</span></h2>
+          <div id="achievements-list"></div>
+        </div>
+
+        <div id="stickers-panel" class="panel">
+          <h2>Stickers <span id="sticker-count">0/0</span></h2>
+          <div id="stickers-list"></div>
+        </div>
+
+        <div id="challenges-panel" class="panel">
+          <h2>Daily Challenges</h2>
+          <div id="challenge-list"></div>
+        </div>
+      </div>
+
+      <!-- Center: Rock Stage -->
+      <div id="rock-stage">
+        <div id="env-layer"></div>
+        <div id="thought-bubble" class="hidden" aria-live="polite" role="status">
+          <span id="thought-text"></span>
+        </div>
+        <div id="rock-wrapper">
+          <div id="rock" role="button" tabindex="0" aria-label="Click your pet rock">
+            <div id="accessory-display" class="hidden"></div>
+            <div id="rock-body">
+              <div id="face">
+                <div id="face-accessory" class="hidden"></div>
+                <div class="eye left-eye"><div class="pupil"></div></div>
+                <div class="eye right-eye"><div class="pupil"></div></div>
+                <div id="mouth"></div>
+                <div id="blush-left" class="blush hidden"></div>
+                <div id="blush-right" class="blush hidden"></div>
+              </div>
+            </div>
+            <div id="rock-shadow"></div>
+          </div>
+          <div id="evolution-badge">Pebble</div>
+          <div id="particles"></div>
+        </div>
+        <div id="mood-indicator"></div>
+      </div>
+
+      <!-- Right: Actions + Customize -->
+      <div id="right-panel">
+        <div id="action-panel" class="panel">
+          <h2>Actions</h2>
+          <div id="action-buttons">
+            <button class="action-btn" data-action="feed" title="Feed your rock">
+              <span class="btn-icon">🍪</span><span class="btn-label">Feed</span>
+            </button>
+            <button class="action-btn" data-action="play" title="Play a game">
+              <span class="btn-icon">🎾</span><span class="btn-label">Play</span>
+            </button>
+            <button class="action-btn" data-action="clean" title="Polish your rock">
+              <span class="btn-icon">🧽</span><span class="btn-label">Polish</span>
+            </button>
+            <button class="action-btn" data-action="sleep" title="Nap time">
+              <span class="btn-icon">😴</span><span class="btn-label">Sleep</span>
+            </button>
+            <button class="action-btn" data-action="talk" title="Have a chat">
+              <span class="btn-icon">💬</span><span class="btn-label">Talk</span>
+            </button>
+            <button class="action-btn" data-action="pet" title="Pet your rock">
+              <span class="btn-icon">🤚</span><span class="btn-label">Pet</span>
+            </button>
+            <button class="action-btn" data-action="exercise" title="Go for a walk">
+              <span class="btn-icon">🏃</span><span class="btn-label">Walk</span>
+            </button>
+            <button class="action-btn" data-action="music" title="Play tunes">
+              <span class="btn-icon">🎵</span><span class="btn-label">Music</span>
+            </button>
+          </div>
+          <div id="food-picker" class="sub-picker hidden">
+            <h3>Pick a Snack</h3>
+            <div id="food-options" class="picker-grid"></div>
+            <button id="food-cancel-btn" class="minigame-btn secondary">Cancel</button>
+          </div>
+        </div>
+
+        <div id="customize-panel" class="panel">
+          <h2>Customize</h2>
+          <div class="tab-row" role="tablist">
+            <button class="tab-btn active" data-tab="tab-skin">Skin</button>
+            <button class="tab-btn" data-tab="tab-eyes">Eyes</button>
+            <button class="tab-btn" data-tab="tab-acc">Hats</button>
+            <button class="tab-btn" data-tab="tab-bg">Scene</button>
+          </div>
+          <div id="tab-skin" class="tab-content active">
+            <div id="skin-options" class="picker-grid"></div>
+          </div>
+          <div id="tab-eyes" class="tab-content">
+            <div id="eye-options" class="picker-grid"></div>
+          </div>
+          <div id="tab-acc" class="tab-content">
+            <h3 class="slot-label">Head</h3>
+            <div id="head-options" class="picker-grid"></div>
+            <h3 class="slot-label">Face</h3>
+            <div id="face-options" class="picker-grid"></div>
+          </div>
+          <div id="tab-bg" class="tab-content">
+            <div id="bg-options" class="picker-grid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Message Log -->
+    <div id="message-log" aria-label="Game messages">
+      <div id="messages" role="log" aria-live="polite"></div>
+    </div>
+
+    <!-- Mini-Game Modal -->
+    <div id="minigame-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content">
+        <button class="modal-close-x" id="minigame-exit-btn" aria-label="Close">×</button>
+        <h2 id="minigame-title">Pick a Game!</h2>
+        <p id="minigame-desc">Choose how to play with <span id="minigame-rock-name">Rocky</span>!</p>
+        <div id="game-picker">
+          <button class="game-pick-btn" data-game="rps">🪨📄✂️<br><span>Rock Paper Scissors</span><span class="gp-meta" data-meta="rps"></span></button>
+          <button class="game-pick-btn" data-game="stoneskip">🌊<br><span>Stone Skip</span><span class="gp-meta" data-meta="stoneskip"></span></button>
+          <button class="game-pick-btn" data-game="gemmatch">💎<br><span>Gem Match</span><span class="gp-meta" data-meta="gemmatch"></span></button>
+          <button class="game-pick-btn" data-game="quake">🌋<br><span>Earthquake!</span><span class="gp-meta" data-meta="quake"></span></button>
+          <button class="game-pick-btn" data-game="rockstack">🗼<br><span>Rock Stack</span><span class="gp-meta" data-meta="rockstack"></span></button>
+        </div>
+        <div id="rps-record" class="rps-record"></div>
+        <div id="rps-game" class="hidden">
+          <div id="rps-choices">
+            <button class="rps-btn" data-choice="rock">🪨<br>Rock</button>
+            <button class="rps-btn" data-choice="paper">📄<br>Paper</button>
+            <button class="rps-btn" data-choice="scissors">✂️<br>Scissors</button>
+          </div>
+          <div id="rps-result" class="hidden">
+            <p id="rps-you">You chose: </p>
+            <p id="rps-rock">Rocky chose: </p>
+            <p id="rps-outcome"></p>
+            <button id="rps-again">Play Again</button>
+            <button id="rps-close">Done</button>
+          </div>
+        </div>
+        <button id="minigame-back" class="minigame-btn secondary hidden">← Back</button>
+      </div>
+    </div>
+
+    <!-- Achievement Toast -->
+    <div id="achievement-toast" class="hidden" role="alert" aria-live="assertive">
+      <div id="toast-icon"></div>
+      <div id="toast-text">
+        <div id="toast-title">Achievement Unlocked!</div>
+        <div id="toast-desc"></div>
+      </div>
+    </div>
+
+    <!-- Level Up Overlay -->
+    <div id="levelup-overlay" class="hidden" role="alert" aria-live="assertive">
+      <div id="levelup-content">
+        <div id="levelup-text">LEVEL UP!</div>
+        <div id="levelup-number"></div>
+      </div>
+    </div>
+
+    <!-- Daily Event Toast -->
+    <div id="event-toast" class="hidden" role="alert" aria-live="polite">
+      <div id="event-icon"></div>
+      <div id="event-text">
+        <div id="event-title">Daily Event!</div>
+        <div id="event-desc"></div>
+      </div>
+    </div>
+
+    <!-- Mini-game: Stone Skip -->
+    <div id="stoneskip-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content">
+        <button class="modal-close-x" id="stoneskip-exit-btn" aria-label="Close">×</button>
+        <h2>🌊 Stone Skip!</h2>
+        <p>Tap the button to the rhythm — each hit at the right time is a skip!</p>
+        <div id="stoneskip-lane">
+          <div id="stoneskip-target"></div>
+          <div id="stoneskip-cursor"></div>
+        </div>
+        <div id="stoneskip-status">Get ready…</div>
+        <div id="stoneskip-skips">Skips: <span id="skip-count">0</span></div>
+        <button id="stoneskip-tap" class="minigame-btn">TAP!</button>
+        <div id="stoneskip-result" class="hidden">
+          <p id="stoneskip-outcome"></p>
+          <button id="stoneskip-again" class="minigame-btn">Try Again</button>
+          <button id="stoneskip-close" class="minigame-btn secondary">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mini-game: Gem Match -->
+    <div id="gemmatch-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content">
+        <button class="modal-close-x" id="gemmatch-exit-btn" aria-label="Close">×</button>
+        <h2>💎 Gem Match!</h2>
+        <p>Memorise and match the gem pairs!</p>
+        <div id="gemmatch-grid"></div>
+        <div id="gemmatch-status">Tap a card to start!</div>
+        <button id="gemmatch-close" class="minigame-btn secondary">Done</button>
+      </div>
+    </div>
+
+    <!-- Mini-game: Earthquake Survival -->
+    <div id="quake-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content">
+        <button class="modal-close-x" id="quake-exit-btn" aria-label="Close">×</button>
+        <h2>🌋 Earthquake Survival!</h2>
+        <p>Don't touch anything — hold still for 5 seconds!</p>
+        <div id="quake-zone">
+          <div id="quake-rock-icon">🪨</div>
+          <div id="quake-bar-wrap"><div id="quake-bar"></div></div>
+        </div>
+        <div id="quake-status">Press Start then keep still!</div>
+        <button id="quake-start" class="minigame-btn">Start!</button>
+        <div id="quake-result" class="hidden">
+          <p id="quake-outcome"></p>
+          <button id="quake-again" class="minigame-btn">Try Again</button>
+          <button id="quake-close" class="minigame-btn secondary">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mini-game: Rock Stack -->
+    <div id="rockstack-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content">
+        <button class="modal-close-x" id="rockstack-exit-btn" aria-label="Close">×</button>
+        <h2>🗼 Rock Stack!</h2>
+        <p>Tap when the cursor is inside the highlighted zone!</p>
+        <div id="stack-lane">
+          <div id="stack-target"></div>
+          <div id="stack-cursor"></div>
+        </div>
+        <div id="stack-status">Tap when the cursor is in the zone!</div>
+        <div id="stack-info">Stacked: <strong><span id="stack-count">0</span></strong> &nbsp;|&nbsp; Lives: <span id="stack-lives">❤️❤️❤️</span></div>
+        <button id="stack-tap" class="minigame-btn">STACK!</button>
+        <div id="stack-result" class="hidden">
+          <p id="stack-outcome"></p>
+          <button id="stack-again" class="minigame-btn">Try Again</button>
+          <button id="stack-close" class="minigame-btn secondary">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rock Journal Modal -->
+    <div id="journal-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content journal-content">
+        <button class="modal-close-x" id="journal-exit-btn" aria-label="Close">×</button>
+        <h2>📖 Rock Journal</h2>
+        <div id="journal-entries"></div>
+        <button id="journal-close" class="minigame-btn secondary">Close</button>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content settings-content">
+        <button class="modal-close-x" id="settings-exit-btn" aria-label="Close">×</button>
+        <h2>⚙️ Settings</h2>
+        <div class="settings-row">
+          <label>Sound Effects</label>
+          <button id="toggle-sfx" class="toggle-btn" data-on="true">ON</button>
+        </div>
+        <div class="settings-row">
+          <label>Ambient Sound</label>
+          <button id="toggle-ambient" class="toggle-btn" data-on="false">OFF</button>
+        </div>
+        <div class="settings-row">
+          <label>Particle Effects</label>
+          <button id="toggle-particles" class="toggle-btn" data-on="true">ON</button>
+        </div>
+        <hr class="settings-hr">
+        <button id="export-card-btn" class="minigame-btn">📸 Export Rock Card</button>
+        <button id="open-journal-btn" class="minigame-btn secondary">📖 Open Journal</button>
+        <hr class="settings-hr">
+        <button id="reset-save-btn" class="minigame-btn danger">🗑️ Reset Save Data</button>
+        <button id="settings-close" class="minigame-btn secondary settings-close-btn">Close</button>
+      </div>
+    </div>
+
+    <!-- Collection: trophies & stickers with progress -->
+    <div id="collection-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content collection-content">
+        <button class="modal-close-x" id="collection-exit-btn" aria-label="Close">×</button>
+        <h2>🏆 Collection</h2>
+        <div class="tab-row" role="tablist">
+          <button class="tab-btn active" data-collect="trophies" role="tab" aria-selected="true">Trophies</button>
+          <button class="tab-btn" data-collect="stickers" role="tab" aria-selected="false">Stickers</button>
+        </div>
+        <div id="collection-list" class="collection-list"></div>
+        <button id="collection-close" class="minigame-btn secondary settings-close-btn">Close</button>
+      </div>
+    </div>
+
+    <!-- Export Card Preview (mobile save path) -->
+    <div id="card-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-content card-content">
+        <button class="modal-close-x" id="card-exit-btn" aria-label="Close">×</button>
+        <h2>📸 Your Rock Card</h2>
+        <p class="card-hint">Long-press (or right-click) the card to save it to your photos.</p>
+        <img id="card-preview" alt="Your Pebble Pal rock card" />
+        <button id="card-close" class="minigame-btn secondary">Done</button>
+      </div>
+    </div>
+
+    <!-- Streak Toast -->
+    <div id="streak-toast" class="hidden" role="alert" aria-live="polite">
+      <span id="streak-icon">🔥</span>
+      <span id="streak-text"></span>
+    </div>
+
+    <!-- Export Card Canvas (hidden) -->
+    <canvas id="export-canvas"></canvas>
+
+  </div>
+
+  <!-- Settings / Journal buttons in header area (injected by JS) -->
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "appId": "com.jamestemple.pebblepal",
+  "appName": "Pebble Pal",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1a1a2e",
+    "preferredContentMode": "mobile",
+    "scheme": "pebblepal"
+  }
+}

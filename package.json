@@ -1,0 +1,27 @@
+{
+  "name": "pebble-pal-iphone",
+  "private": true,
+  "version": "1.2.1",
+  "author": "James Temple",
+  "license": "MIT",
+  "scripts": {
+    "sync": "cap sync ios",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.7.1",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/ios": "8.7.1",
+    "@capacitor/local-notifications": "8.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.1"
+  },
+  "overrides": {
+    "tar": "8.1.7",
+    "glob": "14.0.6",
+    "minimatch@>=7": "11.0.13",
+    "cross-spawn": "7.1.2",
+    "@xmldom/xmldom": "0.8.15"
+  }
+}
