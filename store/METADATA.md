@@ -6,8 +6,8 @@
 - US price: $3.99, one-time purchase
 - Primary category: Games
 - Suggested subcategory: Casual
-- Support URL: https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/issues
-- Privacy policy URL: https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/blob/main/PRIVACY.md
+- Support URL: https://honeybadgeruniverse.com/apps/pebble-pal/support.html
+- Privacy policy URL: https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html
 - Bundle ID: com.jamestemple.pebblepal
 - Version: 1.0, build 2
 - Distribution: iPhone only; opt out of Mac and Vision Pro availability in App Store Connect.
