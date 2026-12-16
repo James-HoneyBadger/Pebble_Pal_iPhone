@@ -5,3 +5,5 @@ Pebble Pal for iPhone, by James Temple, stores your pet's name, progress, settin
 Apple may process purchases, diagnostics and device backups independently according to your Apple settings and Apple's policies.
 
 Support and privacy questions: https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/issues
+
+Official copies: [Privacy policy](https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html) · [Support](https://honeybadgeruniverse.com/apps/pebble-pal/support.html).
