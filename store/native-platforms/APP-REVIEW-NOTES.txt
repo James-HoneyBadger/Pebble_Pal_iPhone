@@ -1,0 +1,9 @@
+Pebble Pal 1.1 (3) adds native watchOS and visionOS apps. The iPhone app remains the existing Pebble Pal experience.
+
+Watch: Launch Pebble Pal, tap the pebble to pet it, choose Feed or Polish, and use the Digital Crown or accessible polish button. Scroll for sleep, rock-paper-scissors, styles and details. The app runs independently.
+
+Vision: Use care controls or gaze and pinch to pet the pebble. Open Habitat to create a separate movable RealityKit volume. Select Meadow, Beach or Space and interact with the same local pet in either window. This is not room-mapped AR or full immersion.
+
+No credentials, location, camera, microphone or network access are required. No ads, analytics, in-app purchases or subscriptions. Each device has its own local save.
+
+Qualification: simulator and device builds passed. Vision simulator UI checks exercised care and the separate volume; Watch launched in simulator. Distribution archives and Apple Distribution signatures were verified locally. Physical Watch and Vision Pro testing has not been performed; screenshots are from simulators.
