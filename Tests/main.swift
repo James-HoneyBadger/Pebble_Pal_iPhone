@@ -189,6 +189,11 @@ func validatePCM(_ data: Data) {
 }
 validatePCM(audioCue)
 validatePCM(audioLoop)
+let originalEffects = ToneBank.Effect.allCases.map(ToneBank.effect)
+assert(Set(originalEffects).count == ToneBank.Effect.allCases.count)
+originalEffects.forEach(validatePCM)
+let careTuneSeconds = Double(ToneBank.effect(.music).count - 44) / Double(2 * ToneBank.rate)
+assert((5.3...5.4).contains(careTuneSeconds))
 assert(audioLoop.count > ToneBank.rate * 2 * 14 && audioLoop.count < ToneBank.rate * 2 * 15)
 assert(ToneBank.fieldNotesLoop() == audioLoop)
 print("Original sound and music PCM tests passed.")

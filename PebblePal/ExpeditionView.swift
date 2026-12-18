@@ -2,26 +2,23 @@ import SwiftUI
 
 struct ExpeditionView: View {
     @EnvironmentObject private var store: PetStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingCabinet = false
     private var progress: ExpeditionProgress { store.pet.expeditions ?? ExpeditionProgress() }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 14) {
                 if let run = progress.active, let stop = run.nextStop {
-                    TrailPlate(trail: run.trail)
-                        .frame(height: 122)
-                        .clipShape(RoundedRectangle(cornerRadius: 22))
                     activeTrail(run, stop)
                 } else {
-                    intro
                     if let report = progress.report { recap(report) }
                     trailPicker
                 }
                 cabinetButton
             }
             .frame(maxWidth: 620)
-            .padding(20)
+            .padding(16)
             .frame(maxWidth: .infinity)
         }
         .background(Color(uiColor: .systemGroupedBackground))
@@ -30,22 +27,14 @@ struct ExpeditionView: View {
         .sheet(isPresented: $showingCabinet) { cabinet }
     }
 
-    private var intro: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Label("Field trips", systemImage: "map")
-                .font(.title2.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-            Text("Pick a trail, spend pack supplies on detours, and bring home finds for your cabinet. There’s no clock. You can leave and come back anytime.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     private var trailPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Choose a trail")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pick a trail").font(.title2.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Find something to bring home. No timer.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
             ForEach(ExpeditionTrail.allCases) { trail in
                 Button {
                     if store.pet.startExpedition(trail) {
@@ -59,7 +48,9 @@ struct ExpeditionView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                         VStack(alignment: .leading, spacing: 4) {
                             Text(trail.title).font(.headline)
-                            Text(trail.detail).font(.subheadline).foregroundStyle(.secondary)
+                            Text(trail == .creek && progress.finishedTrails.isEmpty
+                                 ? "A good first walk" : trail.detail)
+                                .font(.subheadline).foregroundStyle(.secondary)
                             if progress.finishedTrails.contains(trail) {
                                 Label("Trail explored", systemImage: "checkmark.circle")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -77,70 +68,66 @@ struct ExpeditionView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("expeditionTrail-\(trail.rawValue)")
-                .accessibilityHint("Start this trail with six supplies")
+                .accessibilityHint("Start this trail")
             }
         }
     }
 
+
     private func activeTrail(_ run: ExpeditionRun, _ stop: ExpeditionStop) -> some View {
-        VStack(alignment: .leading, spacing: 15) {
-            VStack(alignment: .leading, spacing: 10) {
-                Label(run.trail.title, systemImage: run.trail.symbol)
-                    .font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 7) {
+                Text(run.trail.title)
+                    .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                Text("Stop \(run.stopIndex + 1) of \(run.trail.stops.count)")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("expeditionProgress")
-                Label("\(run.supplies) supplies", systemImage: "backpack.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityIdentifier("expeditionSupplies")
-                ProgressView(value: Double(run.supplies), total: Double(ExpeditionRun.maxSupplies))
-                    .tint(tint(run.trail)).accessibilityHidden(true)
-                if let find = run.lastFind {
-                    Label("Packed: \(find.name)", systemImage: find.symbol)
+                let statusLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                statusLayout {
+                    Text("Stop \(run.stopIndex + 1) of \(run.trail.stops.count)")
+                        .accessibilityIdentifier("expeditionProgress")
+                    Label("\(run.supplies) supplies", systemImage: "backpack.fill")
+                        .accessibilityIdentifier("expeditionSupplies")
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            }
+            TrailPlate(trail: run.trail)
+                .frame(height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+
+            if let find = run.lastFind {
+                HStack(spacing: 10) {
+                    SpecimenBadge(find: find)
+                        .frame(width: 38, height: 38)
+                        .accessibilityHidden(true)
+                    Text("Found \(find.name)")
                         .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("expeditionNewFind")
                 }
+                .padding(7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(tint(run.trail).opacity(0.14), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("expeditionNewFind")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(tint(run.trail).opacity(0.13), in: RoundedRectangle(cornerRadius: 18))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(stop.name).font(.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(run.stopIndex == 0 ? "Pick one way forward." : stop.prompt)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(stop.name).font(.headline).accessibilityAddTraits(.isHeader)
-                Text(stop.prompt).font(.subheadline).foregroundStyle(.secondary)
-            }
             ForEach(stop.choices) { choice in
-                Button {
-                    let hadFind = choice.find.map { progress.finds.contains($0) || run.carried.contains($0) } ?? false
-                    if store.pet.takeExpeditionChoice(choice.id, runID: run.id, stopIndex: run.stopIndex) {
-                        store.playCue(choice.find != nil && !hadFind ? .discovery : .play)
-                        if let report = store.pet.expeditions?.report, store.pet.expeditions?.active == nil {
-                            store.message = report.newFinds.isEmpty ? "Home from \(run.trail.title)." : "New finds in the field cabinet!"
-                        }
-                        store.save()
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(choice.title).font(.headline)
-                        Text(choiceEffect(choice, supplies: run.supplies))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .padding(13)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 15))
-                    .opacity(run.canTake(choice) ? 1 : 0.60)
-                }
-                .buttonStyle(.plain)
-                .disabled(!run.canTake(choice))
-                .accessibilityIdentifier("expeditionChoice-\(choice.id)")
+                choiceButton(choice, run: run)
             }
 
-            if !run.carried.isEmpty {
-                Text("In your pack: " + run.carried.map(\.name).joined(separator: ", "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+            if run.stopIndex == 0 {
+                Text("Supplies pay for detours. No timer.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if run.lastFind == nil && !run.carried.isEmpty {
+                Text(run.carried.count == 1 ? "1 find in your pack" : "\(run.carried.count) finds in your pack")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Button {
                 if store.pet.returnFromExpedition(runID: run.id) {
@@ -148,13 +135,66 @@ struct ExpeditionView: View {
                     store.save()
                 }
             } label: {
-                Label("Head home", systemImage: "house")
+                Label(run.carried.isEmpty ? "Head home" : "Head home with finds", systemImage: "house")
                     .frame(minHeight: 44)
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("expeditionReturn")
             .accessibilityHint("End this trip and keep collected finds")
         }
+    }
+
+    private func choiceButton(_ choice: ExpeditionChoice, run: ExpeditionRun) -> some View {
+        let available = run.canTake(choice)
+        let highlighted = choice.find != nil && available
+        return Button {
+            let hadFind = choice.find.map { progress.finds.contains($0) || run.carried.contains($0) } ?? false
+            if store.pet.takeExpeditionChoice(choice.id, runID: run.id, stopIndex: run.stopIndex) {
+                store.playCue(choice.find != nil && !hadFind ? .discovery : .play)
+                if let report = store.pet.expeditions?.report, store.pet.expeditions?.active == nil {
+                    store.message = report.newFinds.isEmpty ? "Home from \(run.trail.title)." : "New finds in the field cabinet!"
+                }
+                store.save()
+            }
+        } label: {
+            HStack(spacing: 12) {
+                if let find = choice.find {
+                    SpecimenBadge(find: find)
+                        .frame(width: 40, height: 40)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: choice.supplyChange > 0 ? "backpack.fill" : "figure.walk")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 40, height: 40)
+                        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(choice.title).font(.headline)
+                    Text(choiceEffect(choice, supplies: run.supplies))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(11)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 15)
+                shape.fill(.background)
+                if highlighted { shape.fill(tint(run.trail).opacity(0.18)) }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 15)
+                    .strokeBorder(highlighted ? Color.accentColor.opacity(0.75) : Color.secondary.opacity(0.32),
+                                  lineWidth: highlighted ? 1.5 : 1)
+            }
+            .opacity(available ? 1 : 0.68)
+        }
+        .buttonStyle(.plain)
+        .disabled(!available)
+        .accessibilityIdentifier("expeditionChoice-\(choice.id)")
     }
 
     private func recap(_ report: ExpeditionReport) -> some View {
@@ -228,27 +268,19 @@ struct ExpeditionView: View {
         }
     }
 
-    private func choiceEffect(_ choice: ExpeditionChoice, supplies: Int) -> String {
-        let effect: String
-        if choice.supplyChange < 0 {
-            effect = "Costs \(-choice.supplyChange) supplies"
-            if supplies + choice.supplyChange < 0 { return effect + " · Not enough in your pack" }
-        } else if choice.supplyChange > 0 {
-            let real = min(choice.supplyChange, ExpeditionRun.maxSupplies - supplies)
-            effect = real == 0 ? "Supply pack is full" : "Restock \(real) \(real == 1 ? "supply" : "supplies")"
-        } else {
-            effect = "No supplies used"
-        }
-        return effect + (choice.find.map { " · " + $0.name } ?? "")
-    }
 
-    private func emblem(_ symbol: String, color: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.title3)
-            .foregroundStyle(.primary)
-            .frame(width: 43, height: 43)
-            .background(color.opacity(0.17), in: RoundedRectangle(cornerRadius: 12))
-            .accessibilityHidden(true)
+    private func choiceEffect(_ choice: ExpeditionChoice, supplies: Int) -> String {
+        if choice.supplyChange < 0 {
+            let count = -choice.supplyChange
+            let quantity = "\(count) \(count == 1 ? "supply" : "supplies")"
+            guard supplies >= count else { return "Needs \(quantity) · Not enough" }
+            return "Use \(quantity)" + (choice.find.map { " · Find \($0.name.lowercased())" } ?? "")
+        }
+        if choice.supplyChange > 0 {
+            let count = min(choice.supplyChange, ExpeditionRun.maxSupplies - supplies)
+            return count == 0 ? "Pack already full" : "Gain \(count) \(count == 1 ? "supply" : "supplies")"
+        }
+        return "Save your supplies"
     }
 
     private func tint(_ trail: ExpeditionTrail) -> Color {

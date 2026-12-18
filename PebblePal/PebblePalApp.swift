@@ -68,8 +68,12 @@ struct PalReaction: Equatable {
         PebbleAudio.shared.setMusic(music)
     }
     func updateAudio(active: Bool) {
-        if active { PebbleAudio.shared.setMusic(music) }
-        else { PebbleAudio.shared.suspend() }
+        if active {
+            PebbleAudio.shared.resume()
+            PebbleAudio.shared.setMusic(music)
+        } else {
+            PebbleAudio.shared.suspend()
+        }
     }
     func tick() { pet.advance(); save() }
     func visit() { pet.visit(); save() }
@@ -259,8 +263,11 @@ struct RockView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @State private var blinking = false
-    @State private var lift = false
-    @State private var sparkle = false
+    @State private var pose = RockPose.rest
+    @State private var effect: Care?
+    @State private var spread = false
+    @State private var chewing = false
+    @State private var breathing = false
 
     private var moves: Bool { animated && !reduceMotion && phase == .active }
     private var blinks: Bool { moves && !pet.sleeping }
@@ -314,6 +321,20 @@ struct RockView: View {
                     }
                 }.clipShape(shape)
             }
+            .overlay {
+                if moves && effect == .polish {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(LinearGradient(colors: [.clear, .white.opacity(0.66), .clear],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(width: 54, height: proxy.size.height * 1.4)
+                            .rotationEffect(.degrees(25))
+                            .offset(x: spread ? proxy.size.width + 20 : -55, y: -22)
+                    }
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                }
+            }
             .overlay(shape.stroke(.white.opacity(0.33), lineWidth: 1))
             .frame(width: 180, height: 125)
 
@@ -343,11 +364,17 @@ struct RockView: View {
                 }
             }.offset(y: 13)
 
-            Path { p in
-                p.move(to: CGPoint(x: 1, y: 8))
-                p.addQuadCurve(to: CGPoint(x: 23, y: 8), control: CGPoint(x: 12, y: 8 + smile * 2))
-            }.stroke(edge, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .frame(width: 24, height: 24).offset(y: 20)
+            Group {
+                if moves && chewing {
+                    Ellipse().fill(edge).frame(width: 11, height: 9)
+                } else {
+                    Path { p in
+                        p.move(to: CGPoint(x: 1, y: 8))
+                        p.addQuadCurve(to: CGPoint(x: 23, y: 8), control: CGPoint(x: 12, y: 8 + smile * 2))
+                    }.stroke(edge, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .frame(width: 24, height: 24)
+                }
+            }.offset(y: 20)
 
             if pet.accessory != "None" {
                 Text(["Top Hat": "🎩", "Bow": "🎀", "Crown": "👑", "Shades": "🕶️"][pet.accessory] ?? "🌸")
@@ -356,22 +383,16 @@ struct RockView: View {
             }
         }
         .frame(height: 154)
-        .scaleEffect(x: moves && lift ? 0.97 : 1, y: moves && lift ? 1.055 : 1, anchor: .bottom)
-        .offset(y: moves && lift ? -8 : 0)
+        .scaleEffect(x: moves ? pose.wide : 1,
+                     y: moves ? pose.tall + (breathing && pet.sleeping ? 0.018 : 0) : 1,
+                     anchor: .bottom)
+        .rotationEffect(.degrees(moves ? pose.tilt : 0), anchor: .bottom)
+        .offset(x: moves ? pose.x : 0, y: moves ? pose.y : 0)
         .overlay {
-            if moves && sparkle {
-                ZStack {
-                    Image(systemName: "sparkle").font(.system(size: 22, weight: .medium))
-                        .offset(x: -79, y: -44)
-                    Image(systemName: "sparkle").font(.system(size: 15, weight: .semibold))
-                        .offset(x: 80, y: -25)
-                    Image(systemName: "sparkle").font(.system(size: 12, weight: .medium))
-                        .offset(x: 56, y: -56)
-                }
-                .foregroundStyle(Color(red: 1, green: 0.96, blue: 0.72))
-                .shadow(color: .black.opacity(0.28), radius: 1, y: 1)
-                .transition(.opacity)
-                .allowsHitTesting(false)
+            if moves, let effect {
+                CareFlecks(care: effect, sleeping: pet.sleeping, spread: spread)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: pet.sleeping)
@@ -387,23 +408,157 @@ struct RockView: View {
                 } catch { return }
             }
         }
+        .task(id: moves && pet.sleeping) {
+            breathing = false
+            guard moves && pet.sleeping else { return }
+            while !Task.isCancelled {
+                do {
+                    withAnimation(.easeInOut(duration: 1.65)) { breathing.toggle() }
+                    try await Task.sleep(for: .milliseconds(1650))
+                } catch { return }
+            }
+        }
         .task(id: reaction?.sequence) {
-            lift = false
-            sparkle = false
-            guard moves, let reaction, [.pet, .polish, .feed, .music].contains(reaction.care) else { return }
-            guard !pet.sleeping else { return }
-            withAnimation(.easeOut(duration: 0.13)) {
-                lift = true
-                sparkle = reaction.care == .polish
+            pose = .rest
+            effect = nil
+            spread = false
+            chewing = false
+            guard moves, let reaction, !pet.sleeping || reaction.care == .sleep else { return }
+            effect = reaction.care
+            withAnimation(.easeOut(duration: 0.12)) {
+                pose = RockPose.anticipation(for: reaction.care)
+                chewing = reaction.care == .feed || reaction.care == .talk
             }
             do {
-                try await Task.sleep(for: .milliseconds(150))
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.49)) { lift = false }
-                try await Task.sleep(for: .milliseconds(260))
-                withAnimation(.easeOut(duration: 0.20)) { sparkle = false }
+                try await Task.sleep(for: .milliseconds(125))
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.67)) {
+                    pose = RockPose.peak(for: reaction.care, sleeping: pet.sleeping)
+                }
+                withAnimation(.easeOut(duration: 0.52)) { spread = true }
+                try await Task.sleep(for: .milliseconds(175))
+                if reaction.care == .walk || reaction.care == .music {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        pose = RockPose(x: -5, y: -3, tilt: -5)
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.14)) { chewing = false }
+                }
+                try await Task.sleep(for: .milliseconds(180))
+                withAnimation(.spring(response: 0.33, dampingFraction: 0.75)) { pose = .rest }
+                try await Task.sleep(for: .milliseconds(210))
+                withAnimation(.easeOut(duration: 0.15)) { effect = nil }
             } catch { return }
         }
         .accessibilityHidden(true)
+    }
+}
+
+private struct RockPose {
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var tilt: Double = 0
+    var wide: CGFloat = 1
+    var tall: CGFloat = 1
+
+    static let rest = RockPose()
+
+    static func anticipation(for care: Care) -> RockPose {
+        switch care {
+        case .pet, .feed: RockPose(y: 3, wide: 1.05, tall: 0.94)
+        case .walk: RockPose(x: -5, tilt: -6)
+        case .polish: RockPose(tilt: -3)
+        case .sleep: RockPose(y: 3, tall: 0.96)
+        case .talk, .music: RockPose(tilt: -4)
+        }
+    }
+
+    static func peak(for care: Care, sleeping: Bool) -> RockPose {
+        switch care {
+        case .pet: RockPose(y: -11, tilt: 3, wide: 0.95, tall: 1.07)
+        case .feed: RockPose(y: -2, tilt: 5, wide: 1.03, tall: 0.98)
+        case .polish: RockPose(tilt: 4)
+        case .sleep: sleeping ? RockPose(y: 3, tall: 0.96) : RockPose(y: -6, tall: 1.06)
+        case .talk: RockPose(y: -2, tilt: 6)
+        case .walk: RockPose(x: 10, y: -7, tilt: 8)
+        case .music: RockPose(x: 4, y: -3, tilt: 6)
+        }
+    }
+}
+
+private struct CareFlecks: View {
+    let care: Care
+    let sleeping: Bool
+    let spread: Bool
+    private var symbol: String {
+        switch care {
+        case .pet: "heart.fill"
+        case .feed: "diamond.fill"
+        case .polish: "sparkle"
+        case .sleep: sleeping ? "zzz" : "sun.max"
+        case .talk: "ellipsis.bubble.fill"
+        case .walk: "circle.fill"
+        case .music: "music.note"
+        }
+    }
+    private var color: Color {
+        switch care {
+        case .pet: Color(red: 0.99, green: 0.56, blue: 0.61)
+        case .feed, .walk: Color(red: 1, green: 0.83, blue: 0.53)
+        case .sleep, .talk: Color(red: 0.86, green: 0.94, blue: 1)
+        case .polish, .music: Color(red: 1, green: 0.98, blue: 0.72)
+        }
+    }
+    var body: some View {
+        ZStack {
+            ForEach(0..<3) { i in
+                let sign: CGFloat = i == 1 ? -1 : 1
+                let low = care == .walk || care == .feed
+                Image(systemName: symbol)
+                    .font(.system(size: CGFloat(i == 0 ? 20 : (i == 1 ? 14 : 11)), weight: .semibold))
+                    .foregroundStyle(color)
+                    .rotationEffect(.degrees(Double(i - 1) * (spread ? 16 : 6)))
+                    .offset(x: sign * CGFloat((spread ? 69 : 48) + i * 4),
+                            y: low ? CGFloat((spread ? 22 : 12) + i * 6)
+                                   : CGFloat((spread ? -51 : -25) - i * 9))
+                    .opacity(spread ? (i == 0 ? 0.96 : 0.74) : 0.35)
+            }
+        }
+        .shadow(color: .black.opacity(0.27), radius: 1, y: 1)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Low-rate ambient effects for each backdrop. They stop offscreen and with Reduce Motion.
+private struct HabitatGlints: View {
+    let habitat: Habitat
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.085)) { time in
+            Canvas { context, size in
+                let t = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 120)
+                let w = size.width, h = size.height
+                for i in 0..<7 {
+                    let n = Double(i)
+                    let x = CGFloat(0.07 + n * 0.13 + sin(t * 0.7 + n) * 0.022) * w
+                    let y = CGFloat((habitat == .space ? 0.23 : 0.70) + cos(t * 0.86 + n) * 0.057
+                                    + Double(i % 3) * 0.046) * h
+                    let opacity = 0.22 + 0.34 * (0.5 + 0.5 * sin(t * 1.6 + n))
+                    if habitat == .beach {
+                        var foam = Path()
+                        foam.move(to: CGPoint(x: x, y: y))
+                        foam.addQuadCurve(to: CGPoint(x: x + w * 0.075, y: y),
+                                          control: CGPoint(x: x + w * 0.033, y: y - 4))
+                        context.stroke(foam, with: .color(.white.opacity(opacity)), lineWidth: 1.3)
+                    } else {
+                        let radius: CGFloat = i.isMultiple(of: 3) ? 2.5 : 1.6
+                        context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: radius * 2, height: radius * 2)),
+                                     with: .color((habitat == .space ? .white : Color(red: 1, green: 0.95, blue: 0.65))
+                                        .opacity(opacity)))
+                    }
+                }
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -411,12 +566,18 @@ private struct HabitatCard: View {
     let pet: Pet
     var act: (() -> Void)? = nil
     var reaction: PalReaction? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var visible = false
 
     private var habitat: Habitat { Habitat(rawValue: pet.scene) ?? .meadow }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             HabitatIllustration(habitat: habitat)
+            if act != nil && visible && !reduceMotion && phase == .active {
+                HabitatGlints(habitat: habitat)
+            }
             VStack {
                 Spacer(minLength: 65)
                 if let act {
@@ -441,6 +602,18 @@ private struct HabitatCard: View {
                 .padding(13)
                 .accessibilityLabel("Habitat: \(pet.scene)")
         }
+        .overlay(alignment: .bottomLeading) {
+            if act != nil {
+                Label("Tap to pet", systemImage: "hand.tap")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color(red: 0.19, green: 0.23, blue: 0.20))
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(Color(red: 1, green: 0.98, blue: 0.92).opacity(0.90), in: Capsule())
+                    .padding(12)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if let find = pet.lastExpeditionFind {
                 SpecimenBadge(find: find)
@@ -456,6 +629,8 @@ private struct HabitatCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.33), lineWidth: 1)
             .allowsHitTesting(false))
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
     }
 }
 
@@ -488,6 +663,7 @@ struct HomeView: View {
     @State private var draft = ""
     @State private var reset = false
     @State private var showVitals = false
+    @State private var showExpeditions = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var p: Pet { store.pet }
     var body: some View {
@@ -517,8 +693,11 @@ struct HomeView: View {
                     }
                     .padding(9)
                     .background(FieldGuide.panel())
+                    outingButton
                     VStack(alignment: .leading, spacing: 10) {
                         FieldGuide.label("Spend time together")
+                        Text(careSuggestion).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         LazyVGrid(columns: careColumns, spacing: 9) {
                             ForEach(Care.allCases, id: \.self) { action in
                                 Button {
@@ -575,6 +754,7 @@ struct HomeView: View {
                 }.padding(16).frame(maxWidth: 610)
                     .frame(maxWidth: .infinity)
             }.background(FieldGuide.paper.ignoresSafeArea()).navigationTitle("Pebble Pal").navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(isPresented: $showExpeditions) { ExpeditionView() }
                 .toolbar {
                     ToolbarItem(placement:.topBarLeading) { Button("Rename") { draft = p.name; rename = true } }
                     ToolbarItem(placement:.topBarTrailing) {
@@ -611,6 +791,59 @@ struct HomeView: View {
             ? [GridItem(.flexible())]
             : [GridItem(.adaptive(minimum: 105), spacing: 9)]
     }
+    private var careSuggestion: String {
+        if p.sleeping { return "Your pal is napping. Let it rest, or tap Wake." }
+        if p.energy < 25 { return "A little low on energy. Try a nap." }
+        if p.fullness < 35 { return "A snack would go down well." }
+        if p.cleanliness < 38 { return "Try Polish to bring out the shine." }
+        if p.interactions == 0 { return "Tap your pal to say hello, or choose a care action. There’s no wrong order." }
+        return "Feed, polish, play, or just hang out. There’s no daily checklist."
+    }
+
+    private var outingButton: some View {
+        let trip = p.expeditions?.active
+        let first = trip == nil && p.expeditions?.report == nil && (p.expeditions?.finds.isEmpty ?? true)
+        let hasFinds = !(p.expeditions?.finds.isEmpty ?? true)
+        let allFound = p.expeditions?.finds.count == ExpeditionFind.allCases.count
+        let title = trip != nil ? "Continue your outing"
+            : allFound ? "Revisit a favorite trail"
+            : hasFinds ? "Find another keepsake" : "Find your first keepsake"
+        let hint = trip.map { "Back to \($0.trail.title)" }
+            ?? (first ? "Take a short walk along Willow Creek"
+                : hasFinds ? "Try a different trail or take a new path" : "Choose a trail and bring a find home")
+        return Button {
+            if first, store.pet.startExpedition(.creek) {
+                store.message = "Off to Willow Creek!"
+                store.save()
+            }
+            showExpeditions = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: trip == nil ? "leaf.fill" : "map.fill")
+                    .font(.title3)
+                    .frame(width: 40, height: 40)
+                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(.headline, design: .serif))
+                    Text(hint).font(.subheadline).opacity(0.88)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .padding(13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.white)
+            .background(FieldGuide.moss, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("homeOuting")
+        .accessibilityLabel(title)
+        .accessibilityHint(hint)
+    }
+
     private func stat(_ title: String, _ icon: String, _ value: Double, _ color: Color) -> some View {
         VStack(spacing: 5) {
             HStack(alignment: .firstTextBaseline) {

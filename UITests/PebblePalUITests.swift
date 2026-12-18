@@ -42,6 +42,12 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(pet.exists)
         pet.tap()
         XCTAssertTrue(message.exists)
+        tapVisible(app.buttons["carePolish"], in: app)
+        let sleep = app.buttons["careSleep"]
+        tapVisible(sleep, in: app)
+        XCTAssertTrue(sleep.label.contains("Wake"))
+        sleep.tap()
+        XCTAssertTrue(sleep.label.contains("Sleep"))
         app.tabBars.buttons["Style"].tap()
         XCTAssertTrue(app.navigationBars["Style"].exists)
         app.tabBars.buttons["Journal"].tap()
@@ -83,16 +89,24 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
         XCTAssertTrue(app.buttons["Pet Rocky"].waitForExistence(timeout: 6))
-        openExpeditions(in: app)
-        let start = app.buttons["expeditionTrail-creek"]
-        tapVisible(start, in: app)
-        tapVisible(app.buttons["expeditionChoice-bridge"], in: app)
+        let start = app.buttons["homeOuting"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertEqual(start.label, "Find your first keepsake")
+        capture(app, named: "Pebble Pal 2 — First welcome")
+        start.tap()
+        XCTAssertTrue(app.navigationBars["Expeditions"].waitForExistence(timeout: 6))
+        let choice = app.buttons["expeditionChoice-bridge"]
+        XCTAssertTrue(choice.isHittable, "The first trail choice should be visible without scrolling")
+        choice.tap()
         XCTAssertTrue(app.staticTexts["expeditionProgress"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["expeditionProgress"].label.contains("Stop 2"))
         capture(app, named: "Pebble Pal 2 — Willow Creek")
         app.terminate()
         app.launch()
-        openExpeditions(in: app)
+        let resume = app.buttons["homeOuting"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 6))
+        XCTAssertEqual(resume.label, "Continue your outing")
+        resume.tap()
         XCTAssertTrue(app.staticTexts["expeditionProgress"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["expeditionProgress"].label.contains("Stop 2"))
 
