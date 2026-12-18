@@ -730,7 +730,7 @@ struct RootView: View {
     var body: some View {
         TabView {
             HomeView().tabItem { Label("My Pal",systemImage:"heart.fill") }
-            GamesView().tabItem { Label("Play",systemImage:"gamecontroller.fill") }
+            NavigationStack { ExpeditionView() }.tabItem { Label("Outings",systemImage:"leaf.fill") }
             CustomizeView().tabItem { Label("Style",systemImage:"paintpalette.fill") }
             JournalView().tabItem { Label("Journal",systemImage:"book.fill") }
         }.tint(FieldGuide.moss)
@@ -756,7 +756,7 @@ struct HomeView: View {
                             fieldNotesLabel
                             Spacer(minLength: 8)
                             Button { showHelp = true } label: {
-                                Label("How to play", systemImage: "questionmark.circle")
+                                Label("Getting started", systemImage: "questionmark.circle")
                                     .font(.subheadline.weight(.medium))
                                     .frame(minHeight: 44)
                             }
@@ -866,7 +866,7 @@ struct HomeView: View {
                 .confirmationDialog("Start over? This erases your pet's progress.",isPresented:$reset,titleVisibility:.visible) {
                     Button("Reset pet",role:.destructive) { store.reset() }
                 }
-                .sheet(isPresented: $showHelp) { howToPlay }
+                .sheet(isPresented: $showHelp) { gettingStarted }
                 .sheet(isPresented:$snacks) {
                     NavigationStack {
                         List(Snack.all) { snack in
@@ -928,7 +928,7 @@ struct HomeView: View {
 #endif
     }
 
-    private var howToPlay: some View {
+    private var gettingStarted: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 23) {
@@ -937,9 +937,9 @@ struct HomeView: View {
                     helpStep("2. Bring something home", "leaf.fill",
                              "Start your first outing from Home. Spend supplies on a detour or keep them for later. Use Hint if you’re unsure. There’s no timer.")
                     helpStep("3. Make it yours", "shippingbox",
-                             "Finish or head home to put your finds in the field cabinet. Your newest keepsake appears beside your pal. Try a different path next time.")
+                             "Finish or head home to put your finds in the field cabinet. Display your favorite keepsake beside your pal, or let the latest find appear. Try a different path next time.")
                     helpStep("Stay a little longer", "heart.fill",
-                             "Play has quick games. Style changes your pal and its home. Journal keeps your memories. It’s fine to take a break.")
+                             "Outings has trails and your field notebook. Style changes your pal and its home. Journal keeps your memories. It’s fine to take a break.")
                     helpStep("Listen in", "music.note",
                              "Tap Tune to play music for your pal. The separate ambient soundtrack is optional in Settings.")
                 }
@@ -947,7 +947,7 @@ struct HomeView: View {
                 .frame(maxWidth: 580, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle("How to play")
+            .navigationTitle("Getting started")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { showHelp = false } }
@@ -970,7 +970,7 @@ struct HomeView: View {
         if p.fullness < 35 { return "A snack would go down well." }
         if p.cleanliness < 38 { return "Try Polish to bring out the shine." }
         if p.interactions == 0 { return "Tap your pal to say hello, or choose a care action. There’s no wrong order." }
-        return "Feed, polish, play, or just hang out. There’s no daily checklist."
+        return "Feed, polish, explore, or just hang out. There’s no daily checklist."
     }
 
     private var outingButton: some View {
@@ -1029,257 +1029,6 @@ struct HomeView: View {
         }.accessibilityElement(children: .combine)
     }
 }
-struct GamesView: View {
-    @EnvironmentObject var store: PetStore
-    @State private var result = "Choose your move."
-    @State private var cards = Array(0..<6).flatMap { [$0,$0] }.shuffled()
-    @State private var revealed: [Int] = []
-    @State private var matched: Set<Int> = []
-    @State private var locked = false
-    @State private var round = UUID()
-
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let moves = ["Rock", "Paper", "Scissors"]
-    private let moveSymbols = ["mountain.2.fill", "doc.fill", "scissors"]
-    private let gems = ["💎", "🔮", "⭐", "🌙", "🟢", "🟣"]
-    private let gemNames = ["diamond", "crystal", "star", "moon", "green stone", "purple stone"]
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 5) {
-                        FieldGuide.label("Games with your pal")
-                        Text("A quick hand, or a little treasure hunt. No timer to beat.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }.padding(.vertical, 5)
-                }
-                Section {
-                    NavigationLink(destination: ExpeditionView()) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label("Expeditions", systemImage: "map.fill")
-                                .font(.system(.title3, design: .serif, weight: .semibold))
-                            Text("Pick a trail together and bring home something worth keeping.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 5)
-                    }
-                    .accessibilityIdentifier("openExpeditions")
-                }
-                Section {
-                    NavigationLink(destination: MosaicView()) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label("Pebble mosaic", systemImage: "square.grid.3x3.fill")
-                                .font(.system(.title3, design: .serif, weight: .semibold))
-                            Text("Mirror a little stone pattern together. Take your time.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 5)
-                    }
-                    .accessibilityIdentifier("openMosaic")
-                }
-                Section("Rock, paper, scissors") {
-                    Text(result).font(.system(.body, design: .serif))
-                        .accessibilityIdentifier("gameResult")
-                    if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 8) { moveButtons }
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 7) { moveButtons }
-                            VStack(alignment: .leading, spacing: 8) { moveButtons }
-                        }
-                    }
-                    Text("Wins: \(store.pet.wins) · Games: \(store.pet.games)")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Section("Gem match") {
-                    Text("\(matched.count / 2) of \(cards.count / 2) pairs found")
-                        .font(.subheadline.weight(.semibold))
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                        ForEach(cards.indices, id: \.self) { i in
-                            let paired = matched.contains(i)
-                            let visible = paired || revealed.contains(i)
-                            Button { flip(i) } label: {
-                                Group {
-                                    if visible { Text(gems[cards[i]]).font(.title) } else {
-                                        Image(systemName: "diamond").font(.title3.weight(.light))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 57)
-                                .background(FieldGuide.panel(12))
-                                .overlay(alignment: .topTrailing) {
-                                    if paired {
-                                        Image(systemName: "checkmark.circle.fill").font(.caption2)
-                                            .foregroundStyle(.secondary).padding(5)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(locked || visible || paused)
-                            .accessibilityLabel(visible ? "\(gemNames[cards[i]])\(paired ? ", matched" : "")" : "Hidden card \(i + 1)")
-                        }
-                    }
-                    if matched.count == cards.count {
-                        Label("All pairs found!", systemImage: "checkmark.seal.fill")
-                    }
-                    Button("New game") { round = UUID(); cards.shuffle(); revealed = []; matched = []; locked = false }
-                }
-                if paused { Text("Your pal needs a rest before playing.").foregroundStyle(.secondary) }
-            }.navigationTitle("Play")
-        }
-    }
-
-    private var paused: Bool { store.pet.sleeping || store.pet.energy < 10 }
-
-    @ViewBuilder private var moveButtons: some View {
-        ForEach(moves.indices, id: \.self) { i in
-            Button { rps(i) } label: {
-                Label(moves[i], systemImage: moveSymbols[i])
-                    .font(.subheadline.weight(.semibold)).padding(.vertical, 4)
-            }.buttonStyle(.bordered).disabled(paused)
-        }
-    }
-    func rps(_ i:Int) {
-        let j = Int.random(in:0..<3), win = (i+2)%3 == j
-        if store.pet.play(win:win) {
-            result = "You: \(moves[i]) · Pal: \(moves[j]). " + (i == j ? "Draw!" : win ? "You win!" : "Pal wins!")
-            store.playCue(win ? .discovery : .play)
-            store.save()
-        }
-    }
-    func flip(_ i:Int) {
-        revealed.append(i)
-        guard revealed.count == 2 else { return }
-        let a = revealed[0], b = revealed[1]
-        if cards[a] == cards[b] {
-            matched.formUnion([a,b]); revealed = []
-            if matched.count == cards.count {
-                if store.pet.play(win: true) { store.playCue(.discovery) }
-                store.save()
-            }
-        } else {
-            locked=true; let token = round
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.7) { guard token == round else { return }; revealed=[]; locked=false }
-        }
-    }
-}
-struct MosaicView: View {
-    @EnvironmentObject private var store: PetStore
-    @State private var size: MosaicSize = .gentle
-    @State private var confirmNew = false
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("A little art for two").font(.system(.title2, design: .serif, weight: .semibold))
-                Text("Tap the spaces on the right to mirror the stones on the left. Tap again to remove one. No timer, no mistakes counted.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if let board = store.pet.mosaic {
-                    boardView(board)
-                    if board.solved {
-                        Label("A perfect reflection!", systemImage: "sparkles")
-                            .font(.headline).foregroundStyle(FieldGuide.moss)
-                            .accessibilityIdentifier("mosaicComplete")
-                        Text("That looks lovely. We made it together.")
-                            .font(.system(.body, design: .serif))
-                    }
-                } else {
-                    Text("Choose a size and start a pattern.").font(.subheadline)
-                }
-                Picker("Pattern size", selection: $size) {
-                    ForEach(MosaicSize.allCases) { value in Text(value.title).tag(value) }
-                }
-                .pickerStyle(.segmented)
-                Button {
-                    if let board = store.pet.mosaic, !board.solved, board.placed != 0 {
-                        confirmNew = true
-                    } else { start() }
-                } label: {
-                    Label(store.pet.mosaic == nil ? "Start pattern" : "New pattern", systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("mosaicNew")
-                Text("\(store.pet.mosaicsFinished ?? 0) patterns finished")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("mosaicCount")
-            }
-            .frame(maxWidth: 520, alignment: .leading)
-            .padding(16)
-            .frame(maxWidth: .infinity)
-        }
-        .background(FieldGuide.paper)
-        .navigationTitle("Pebble mosaic")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if let board = store.pet.mosaic { size = board.size } }
-        .confirmationDialog("Start a different pattern?", isPresented: $confirmNew, titleVisibility: .visible) {
-            Button("Start new pattern", role: .destructive) { start() }
-            Button("Keep working", role: .cancel) {}
-        }
-    }
-
-    private func start() {
-        store.pet.startMosaic(size)
-        store.save()
-    }
-
-    private func boardView(_ board: PebbleMosaic) -> some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text("Pal's side").frame(maxWidth: .infinity)
-                Text("Your side").frame(maxWidth: .infinity)
-            }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(0..<board.size.rows, id: \.self) { row in
-                HStack(spacing: 4) {
-                    ForEach(Array((0..<board.size.halfWidth).reversed()), id: \.self) { col in
-                        let stone = board.hasTarget(row, col)
-                        tile(stone, editable: false)
-                            .accessibilityLabel("Row \(row + 1), reference \(col + 1): \(stone ? "Stone" : "Empty")")
-                            .accessibilityIdentifier("mosaicReference-\(row)-\(col)")
-                    }
-                    Divider().frame(height: 44).padding(.horizontal, 2)
-                    ForEach(0..<board.size.halfWidth, id: \.self) { col in
-                        let stone = board.hasStone(row, col)
-                        Button {
-                            if store.pet.toggleMosaic(id: board.id, row: row, col: col) {
-                                let solved = store.pet.mosaic?.solved == true
-                                store.playCue(solved ? .discovery : .pet)
-                                if solved { store.message = "Look what we made together!" }
-                                store.save()
-                            }
-                        } label: { tile(stone, editable: true) }
-                        .buttonStyle(.plain)
-                        .disabled(board.solved)
-                        .accessibilityLabel("Row \(row + 1), space \(col + 1)")
-                        .accessibilityValue(stone ? "Stone" : "Empty")
-                        .accessibilityIdentifier("mosaicCell-\(row)-\(col)")
-                    }
-                }
-            }
-        }
-        .padding(8)
-        .background(FieldGuide.panel(18))
-    }
-
-    private func tile(_ stone: Bool, editable: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(editable ? FieldGuide.moss.opacity(0.10) : Color.secondary.opacity(0.08))
-            if stone {
-                RockShape().fill(FieldGuide.moss)
-                    .padding(7)
-            } else {
-                Circle().strokeBorder(.secondary.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-                    .frame(width: 14, height: 14)
-            }
-        }
-        .frame(minWidth: 44, minHeight: 44, maxHeight: 52)
-        .accessibilityElement(children: .ignore)
-    }
-}
-
 struct CustomizeView: View {
     @EnvironmentObject var store: PetStore
     @Environment(\.dynamicTypeSize) private var typeSize

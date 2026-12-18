@@ -14,12 +14,12 @@ _ = p.care(.sleep)
 assert(p.sleeping)
 let n = p.interactions
 _ = p.care(.walk)
-assert(p.interactions == n && !p.play(win:true))
+assert(p.interactions == n)
 p.energy = 0
 p.advance(to:p.updated.addingTimeInterval(3600))
 assert(p.energy == 100)
 _ = p.care(.sleep)
-assert(p.play(win:true) && p.wins == 1)
+assert(!p.sleeping)
 p.reward(500)
 assert(p.level > 1 && p.xp < p.neededXP)
 let data = try JSONEncoder().encode(p)
@@ -285,38 +285,7 @@ assert(oldV2Reloaded.expeditions!.isValid)
 print("All nine notebook stamps reachable; replay, pinning, and old V2 save tests passed.")
 
 
-// Every generated puzzle is nonempty and solvable. Rewards are granted once,
-// even if the completed board is reopened or receives a stale button event.
-for size in MosaicSize.allCases {
-    let targets = Set((0..<64).map { PebbleMosaic(size: size, seed: UInt64($0)).target })
-    assert(targets.count > 4, "Patterns should vary across seeds")
-    for seed in 0..<64 {
-        var player = Pet()
-        player.startMosaic(size, seed: UInt64(seed))
-        let board = player.mosaic!
-        assert(board.isValid && !board.solved)
-        assert(!player.toggleMosaic(id: UUID(), row: 0, col: 0))
-        assert(!player.toggleMosaic(id: board.id, row: -1, col: 0))
-        for row in 0..<size.rows {
-            for col in 0..<size.halfWidth where board.hasTarget(row, col) {
-                assert(player.toggleMosaic(id: board.id, row: row, col: col))
-            }
-        }
-        assert(player.mosaic!.solved && player.mosaicsFinished == 1)
-        let reward = player.xp
-        assert(reward == 8 && !player.toggleMosaic(id: board.id, row: 0, col: 0))
-        assert(player.xp == reward && player.mosaicsFinished == 1)
-    }
-}
-var patternPal = Pet()
-patternPal.startMosaic(.garden, seed: 123)
-let pattern = patternPal.mosaic!
-assert(patternPal.toggleMosaic(id: pattern.id, row: 0, col: 0))
-try PetPersistence.save(patternPal, to: saveURL)
-let resumedPattern = PetPersistence.load(from: saveURL).pet
-assert(resumedPattern.mosaic?.id == pattern.id)
-assert(resumedPattern.mosaic?.placed == patternPal.mosaic?.placed)
-assert(resumedPattern.mosaicsFinished == nil)
+
 var chatty = Pet()
 chatty.bond = 70
 let firstLine = chatty.care(.pet)
@@ -324,5 +293,5 @@ let secondLine = chatty.care(.pet)
 assert(firstLine != secondLine)
 chatty.sleeping = true
 assert(chatty.greeting().contains("dreaming"))
-assert(migrated.mosaic == nil)
-print("Mosaic: 192 patterns, stale events, one-time rewards, save/resume and varied personality checks passed.")
+assert(migrated.games == 13 && migrated.wins == 5)
+print("Companion personality and historical game-counter preservation passed.")

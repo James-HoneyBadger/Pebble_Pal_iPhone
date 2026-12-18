@@ -1,6 +1,6 @@
 # Pebble Pal for iPhone
 
-A pocket pet rock by James Temple. Name your rock, care for it, play mini-games, unlock accessories and keep a journal.
+A pocket pet rock by James Temple. Name your rock, care for it, take little outings together, unlock accessories and keep a journal.
 
 The native SwiftUI edition is a personal project based on the separate MIT-licensed [PebblePal project](https://github.com/HoneyBadgerUniverseLLC/PebblePal). The original copyright and license remain in LICENSE.
 
@@ -17,6 +17,6 @@ swiftc PebblePal/Pet.swift PebblePal/PebbleAudio.swift Tests/main.swift -o /tmp/
 
 ## Distribution
 
-The released iPhone edition is on the [App Store](https://apps.apple.com/us/app/pebble-pal/id6847649774). This branch is the [v2 iPhone development candidate](docs/V2.md), not an App Store release. The game has no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md.
+The released iPhone edition is on the [App Store](https://apps.apple.com/us/app/pebble-pal/id6847649774). This branch is the [v2 iPhone development candidate](docs/V2.md), not an App Store release. The app has no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md.
 
 [App support](https://honeybadgeruniverse.com/apps/pebble-pal/support.html) · [Privacy policy](https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html)

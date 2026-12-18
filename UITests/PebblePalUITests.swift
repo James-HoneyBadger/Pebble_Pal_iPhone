@@ -39,7 +39,7 @@ final class PebblePalUITests: XCTestCase {
         let message = app.staticTexts["petMessage"]
         XCTAssertTrue(message.waitForExistence(timeout: 15))
         app.buttons["homeHelp"].tap()
-        XCTAssertTrue(app.navigationBars["How to play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Getting started"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         let pet = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pet ")).firstMatch
         XCTAssertTrue(pet.exists)
@@ -59,8 +59,12 @@ final class PebblePalUITests: XCTestCase {
         capture(app, named: "Pebble Pal 2 — Outfit studio")
         app.tabBars.buttons["Journal"].tap()
         XCTAssertTrue(app.navigationBars["Journal"].exists)
-        app.tabBars.buttons["Play"].tap()
-        XCTAssertTrue(app.navigationBars["Play"].exists)
+        app.tabBars.buttons["Outings"].tap()
+        XCTAssertTrue(app.navigationBars["Expeditions"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.buttons["Play"].exists)
+        XCTAssertFalse(app.staticTexts["Rock, paper, scissors"].exists)
+        XCTAssertFalse(app.staticTexts["Gem match"].exists)
+        XCTAssertFalse(app.staticTexts["Pebble mosaic"].exists)
     }
 
     func testRenamePersistsAcrossLaunch() {
@@ -185,49 +189,8 @@ final class PebblePalUITests: XCTestCase {
     }
 #endif
 
-    func testMosaicCanResumeAndComplete() {
-        let app = XCUIApplication()
-        app.launch()
-        func open() {
-            app.tabBars.buttons["Play"].tap()
-            tapVisible(app.descendants(matching: .any)["openMosaic"].firstMatch, in: app)
-            XCTAssertTrue(app.navigationBars["Pebble mosaic"].waitForExistence(timeout: 8))
-        }
-        open()
-        tapVisible(app.buttons["mosaicNew"], in: app)
-        let firstCell = app.buttons["mosaicCell-0-0"]
-        XCTAssertTrue(firstCell.waitForExistence(timeout: 5))
-        // Select a target stone, then relaunch before completing the board.
-        var targets: [(Int, Int)] = []
-        for row in 0..<3 {
-            for col in 0..<2 {
-                let ref = app.descendants(matching: .any)["mosaicReference-\(row)-\(col)"].firstMatch
-                XCTAssertTrue(ref.exists)
-                if ref.label.hasSuffix("Stone") { targets.append((row, col)) }
-            }
-        }
-        XCTAssertGreaterThan(targets.count, 1)
-        let first = targets.removeFirst()
-        let selected = app.buttons["mosaicCell-\(first.0)-\(first.1)"]
-        tapVisible(selected, in: app)
-        XCTAssertEqual(selected.value as? String, "Stone")
-        app.terminate()
-        app.launch()
-        open()
-        XCTAssertEqual(selected.value as? String, "Stone")
-        for (row, col) in targets {
-            tapVisible(app.buttons["mosaicCell-\(row)-\(col)"], in: app)
-        }
-        let done = app.descendants(matching: .any)["mosaicComplete"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["mosaicCount"].label, "1 patterns finished")
-        capture(app, named: "Pebble Pal 2 — Mosaic")
-    }
-
     private func openExpeditions(in app: XCUIApplication) {
-        app.tabBars.buttons["Play"].tap()
-        let entry = app.descendants(matching: .any)["openExpeditions"].firstMatch
-        if entry.exists { tapVisible(entry, in: app) }
+        app.tabBars.buttons["Outings"].tap()
         XCTAssertTrue(app.navigationBars["Expeditions"].waitForExistence(timeout: 6))
     }
 

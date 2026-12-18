@@ -287,61 +287,6 @@ struct ExpeditionProgress: Codable {
     }
 }
 
-enum MosaicSize: String, CaseIterable, Codable, Identifiable {
-    case gentle, meadow, garden
-    var id: Self { self }
-    var rows: Int { self == .gentle ? 3 : self == .meadow ? 4 : 5 }
-    var halfWidth: Int { self == .gentle ? 2 : 3 }
-    var title: String {
-        switch self {
-        case .gentle: "Little"
-        case .meadow: "Meadow"
-        case .garden: "Garden"
-        }
-    }
-}
-
-// Each row reflects a fixed arrangement across the center line.
-struct PebbleMosaic: Codable {
-    var id = UUID()
-    let size: MosaicSize
-    let target: UInt32
-    var placed: UInt32 = 0
-    var cellCount: Int { size.rows * size.halfWidth }
-    var mask: UInt32 { (1 << cellCount) - 1 }
-    var solved: Bool { placed == target }
-    var isValid: Bool { target > 0 && target <= mask && placed <= mask }
-
-    init(size: MosaicSize, seed: UInt64) {
-        self.size = size
-        var state = seed
-        var bits: UInt32 = 0
-        for row in 0..<size.rows {
-            // A tiny deterministic generator, so patterns can be tested.
-            state = state &* 6364136223846793005 &+ 1442695040888963407
-            let rowMask = UInt32((1 << size.halfWidth) - 1)
-            let rowBits = UInt32(truncatingIfNeeded: state >> 32) & rowMask
-            let nonempty = rowBits == 0 ? UInt32(1 << (row % size.halfWidth)) : rowBits
-            bits |= nonempty << (row * size.halfWidth)
-        }
-        target = bits
-    }
-    func hasTarget(_ row: Int, _ col: Int) -> Bool {
-        guard (0..<size.rows).contains(row), (0..<size.halfWidth).contains(col) else { return false }
-        // The right half is read from the center outward on both sides.
-        return target & (1 << (row * size.halfWidth + col)) != 0
-    }
-    func hasStone(_ row: Int, _ col: Int) -> Bool {
-        guard (0..<size.rows).contains(row), (0..<size.halfWidth).contains(col) else { return false }
-        return placed & (1 << (row * size.halfWidth + col)) != 0
-    }
-    mutating func toggle(_ row: Int, _ col: Int) -> Bool {
-        guard !solved, (0..<size.rows).contains(row), (0..<size.halfWidth).contains(col) else { return false }
-        placed ^= 1 << (row * size.halfWidth + col)
-        return true
-    }
-}
-
 struct Pet: Codable {
     var name = "Rocky"
     var happiness = 80.0, fullness = 70.0, energy = 100.0, cleanliness = 90.0, bond = 10.0
@@ -353,8 +298,6 @@ struct Pet: Codable {
     var journal: [JournalEntry] = []
     // The optional key keeps original v1 JSON saves readable without migration.
     var expeditions: ExpeditionProgress?
-    var mosaic: PebbleMosaic?
-    var mosaicsFinished: Int?
     var lastExpeditionFind: ExpeditionFind? { expeditions?.lastFind }
     var habitatFind: ExpeditionFind? { expeditions?.displayedFind ?? lastExpeditionFind }
     var neededXP: Int { 30 + level * 20 }
@@ -363,8 +306,6 @@ struct Pet: Codable {
     var trophies: [String] {
         var a: [String] = []
         if interactions > 0 { a.append("First hello") }
-        if (mosaicsFinished ?? 0) >= 1 { a.append("Little mosaic maker") }
-        if (mosaicsFinished ?? 0) >= 10 { a.append("Mosaic gardener") }
         if counts["Feed", default: 0] >= 10 { a.append("Rock chef") }
         if counts["Polish", default: 0] >= 10 { a.append("Shining star") }
         if bond >= 90 { a.append("Best friends") }
@@ -459,52 +400,25 @@ struct Pet: Codable {
         return lines[max(0, counts[action.rawValue, default: 0]) % lines.count]
     }
 
-    mutating func startMosaic(_ size: MosaicSize, seed: UInt64 = UInt64.random(in: .min ... .max)) {
-        mosaic = PebbleMosaic(size: size, seed: seed)
-    }
-
-    @discardableResult
-    mutating func toggleMosaic(id: UUID, row: Int, col: Int) -> Bool {
-        guard var board = mosaic, board.id == id, board.toggle(row, col) else { return false }
-        mosaic = board
-        if board.solved {
-            mosaicsFinished = min(1_000_000, (mosaicsFinished ?? 0) + 1)
-            happiness += 6
-            bond += 2
-            reward(8)
-            clamp()
-            record("Made a little mosaic together.")
-        }
-        return true
-    }
-
     mutating func care(_ action: Care, snack: Snack? = nil) -> String {
         advance()
         if sleeping && action != .sleep && action != .pet { return "Zzz… wake me later." }
         if action == .walk && energy < 15 { return "Too tired for a walk. Nap time?" }
         if action == .music && energy < 5 { return "A little rest first?" }
-        var message: String
         switch action {
         case .feed:
             guard let snack, level >= snack.level else { return "That snack is not unlocked yet." }
             fullness += Double(snack.fullness); happiness += Double(snack.happiness); energy += Double(snack.energy); cleanliness -= 3; bond += 2
-            reward(5 + snack.happiness / 5); message = "Yum! \(snack.id)!"
-        case .pet: happiness += sleeping ? 0 : 10; bond += sleeping ? 1 : 5; reward(4); message = "You're my favorite human."
-        case .polish: cleanliness += 25; happiness += 8; bond += 3; reward(4); message = "Look at me sparkle!"
-        case .sleep: sleeping.toggle(); if sleeping { reward(3) }; message = sleeping ? "Sweet dreams…" : "Good morning!"
-        case .talk: happiness += 5; bond += 4; reward(3); message = ["Rock on!", "I'm listening.", "Life is pretty solid."].randomElement()!
-        case .walk: energy -= 12; happiness += 10; bond += 4; fullness -= 5; reward(6); message = "That was a lovely walk!"
-        case .music: happiness += 12; energy -= 5; bond += 3; reward(4); message = "Rock and roll!"
+            reward(5 + snack.happiness / 5)
+        case .pet: happiness += sleeping ? 0 : 10; bond += sleeping ? 1 : 5; reward(4)
+        case .polish: cleanliness += 25; happiness += 8; bond += 3; reward(4)
+        case .sleep: sleeping.toggle(); if sleeping { reward(3) }
+        case .talk: happiness += 5; bond += 4; reward(3)
+        case .walk: energy -= 12; happiness += 10; bond += 4; fullness -= 5; reward(6)
+        case .music: happiness += 12; energy -= 5; bond += 3; reward(4)
         }
-        message = palLine(action, snack: snack)
+        let message = palLine(action, snack: snack)
         counts[action.rawValue, default: 0] += 1; clamp(); record(message); return message
-    }
-    mutating func play(win: Bool) -> Bool {
-        advance()
-        guard !sleeping, energy >= 10 else { return false }
-        games += 1; if win { wins += 1 }
-        energy -= 5; happiness += win ? 12 : 6; bond += 3; reward(win ? 10 : 5); clamp()
-        record(win ? "Won a game!" : "Played a game."); return true
     }
 }
 
@@ -592,8 +506,6 @@ enum PetPersistence {
         guard let pet = try? JSONDecoder().decode(Pet.self, from: data),
               pet.level > 0, pet.level <= 1_000_000, pet.xp >= 0, pet.xp < pet.neededXP,
               pet.expeditions?.isValid != false,
-              pet.mosaic?.isValid != false,
-              (0...1_000_000).contains(pet.mosaicsFinished ?? 0),
               [pet.happiness, pet.fullness, pet.energy, pet.cleanliness, pet.bond]
                 .allSatisfy({ $0.isFinite && (0...100).contains($0) }) else { return nil }
         return pet
