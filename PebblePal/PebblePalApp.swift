@@ -29,6 +29,7 @@ struct PalReaction: Equatable {
         recoveredSave = loaded.recovered
         unreadableSave = loaded.unreadable
         storageError = loaded.unreadable
+        message = pet.greeting()
         pet.visit(); save()
     }
     func save() {
@@ -90,7 +91,12 @@ struct PalReaction: Equatable {
         }
     }
     func tick() { pet.advance(); save() }
-    func visit() { pet.visit(); save() }
+    func visit() {
+        let previous = pet.lastVisit
+        pet.visit()
+        if pet.lastVisit != previous { message = pet.greeting() }
+        save()
+    }
 #if DEBUG
     func toggleUnlockedVisit() {
         if let original = savedPlaySession {
@@ -1060,6 +1066,18 @@ struct GamesView: View {
                     }
                     .accessibilityIdentifier("openExpeditions")
                 }
+                Section {
+                    NavigationLink(destination: MosaicView()) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label("Pebble mosaic", systemImage: "square.grid.3x3.fill")
+                                .font(.system(.title3, design: .serif, weight: .semibold))
+                            Text("Mirror a little stone pattern together. Take your time.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 5)
+                    }
+                    .accessibilityIdentifier("openMosaic")
+                }
                 Section("Rock, paper, scissors") {
                     Text(result).font(.system(.body, design: .serif))
                         .accessibilityIdentifier("gameResult")
@@ -1146,6 +1164,122 @@ struct GamesView: View {
         }
     }
 }
+struct MosaicView: View {
+    @EnvironmentObject private var store: PetStore
+    @State private var size: MosaicSize = .gentle
+    @State private var confirmNew = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("A little art for two").font(.system(.title2, design: .serif, weight: .semibold))
+                Text("Tap the spaces on the right to mirror the stones on the left. Tap again to remove one. No timer, no mistakes counted.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let board = store.pet.mosaic {
+                    boardView(board)
+                    if board.solved {
+                        Label("A perfect reflection!", systemImage: "sparkles")
+                            .font(.headline).foregroundStyle(FieldGuide.moss)
+                            .accessibilityIdentifier("mosaicComplete")
+                        Text("That looks lovely. We made it together.")
+                            .font(.system(.body, design: .serif))
+                    }
+                } else {
+                    Text("Choose a size and start a pattern.").font(.subheadline)
+                }
+                Picker("Pattern size", selection: $size) {
+                    ForEach(MosaicSize.allCases) { value in Text(value.title).tag(value) }
+                }
+                .pickerStyle(.segmented)
+                Button {
+                    if let board = store.pet.mosaic, !board.solved, board.placed != 0 {
+                        confirmNew = true
+                    } else { start() }
+                } label: {
+                    Label(store.pet.mosaic == nil ? "Start pattern" : "New pattern", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("mosaicNew")
+                Text("\(store.pet.mosaicsFinished ?? 0) patterns finished")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("mosaicCount")
+            }
+            .frame(maxWidth: 520, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity)
+        }
+        .background(FieldGuide.paper)
+        .navigationTitle("Pebble mosaic")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if let board = store.pet.mosaic { size = board.size } }
+        .confirmationDialog("Start a different pattern?", isPresented: $confirmNew, titleVisibility: .visible) {
+            Button("Start new pattern", role: .destructive) { start() }
+            Button("Keep working", role: .cancel) {}
+        }
+    }
+
+    private func start() {
+        store.pet.startMosaic(size)
+        store.save()
+    }
+
+    private func boardView(_ board: PebbleMosaic) -> some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("Pal's side").frame(maxWidth: .infinity)
+                Text("Your side").frame(maxWidth: .infinity)
+            }
+            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(0..<board.size.rows, id: \.self) { row in
+                HStack(spacing: 4) {
+                    ForEach(Array((0..<board.size.halfWidth).reversed()), id: \.self) { col in
+                        let stone = board.hasTarget(row, col)
+                        tile(stone, editable: false)
+                            .accessibilityLabel("Row \(row + 1), reference \(col + 1): \(stone ? "Stone" : "Empty")")
+                            .accessibilityIdentifier("mosaicReference-\(row)-\(col)")
+                    }
+                    Divider().frame(height: 44).padding(.horizontal, 2)
+                    ForEach(0..<board.size.halfWidth, id: \.self) { col in
+                        let stone = board.hasStone(row, col)
+                        Button {
+                            if store.pet.toggleMosaic(id: board.id, row: row, col: col) {
+                                let solved = store.pet.mosaic?.solved == true
+                                store.playCue(solved ? .discovery : .pet)
+                                if solved { store.message = "Look what we made together!" }
+                                store.save()
+                            }
+                        } label: { tile(stone, editable: true) }
+                        .buttonStyle(.plain)
+                        .disabled(board.solved)
+                        .accessibilityLabel("Row \(row + 1), space \(col + 1)")
+                        .accessibilityValue(stone ? "Stone" : "Empty")
+                        .accessibilityIdentifier("mosaicCell-\(row)-\(col)")
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .background(FieldGuide.panel(18))
+    }
+
+    private func tile(_ stone: Bool, editable: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(editable ? FieldGuide.moss.opacity(0.10) : Color.secondary.opacity(0.08))
+            if stone {
+                RockShape().fill(FieldGuide.moss)
+                    .padding(7)
+            } else {
+                Circle().strokeBorder(.secondary.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    .frame(width: 14, height: 14)
+            }
+        }
+        .frame(minWidth: 44, minHeight: 44, maxHeight: 52)
+        .accessibilityElement(children: .ignore)
+    }
+}
+
 struct CustomizeView: View {
     @EnvironmentObject var store: PetStore
     @Environment(\.dynamicTypeSize) private var typeSize

@@ -185,6 +185,45 @@ final class PebblePalUITests: XCTestCase {
     }
 #endif
 
+    func testMosaicCanResumeAndComplete() {
+        let app = XCUIApplication()
+        app.launch()
+        func open() {
+            app.tabBars.buttons["Play"].tap()
+            tapVisible(app.descendants(matching: .any)["openMosaic"].firstMatch, in: app)
+            XCTAssertTrue(app.navigationBars["Pebble mosaic"].waitForExistence(timeout: 8))
+        }
+        open()
+        tapVisible(app.buttons["mosaicNew"], in: app)
+        let firstCell = app.buttons["mosaicCell-0-0"]
+        XCTAssertTrue(firstCell.waitForExistence(timeout: 5))
+        // Select a target stone, then relaunch before completing the board.
+        var targets: [(Int, Int)] = []
+        for row in 0..<3 {
+            for col in 0..<2 {
+                let ref = app.descendants(matching: .any)["mosaicReference-\(row)-\(col)"].firstMatch
+                XCTAssertTrue(ref.exists)
+                if ref.label.hasSuffix("Stone") { targets.append((row, col)) }
+            }
+        }
+        XCTAssertGreaterThan(targets.count, 1)
+        let first = targets.removeFirst()
+        let selected = app.buttons["mosaicCell-\(first.0)-\(first.1)"]
+        tapVisible(selected, in: app)
+        XCTAssertEqual(selected.value as? String, "Stone")
+        app.terminate()
+        app.launch()
+        open()
+        XCTAssertEqual(selected.value as? String, "Stone")
+        for (row, col) in targets {
+            tapVisible(app.buttons["mosaicCell-\(row)-\(col)"], in: app)
+        }
+        let done = app.descendants(matching: .any)["mosaicComplete"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["mosaicCount"].label, "1 patterns finished")
+        capture(app, named: "Pebble Pal 2 — Mosaic")
+    }
+
     private func openExpeditions(in app: XCUIApplication) {
         app.tabBars.buttons["Play"].tap()
         let entry = app.descendants(matching: .any)["openExpeditions"].firstMatch
