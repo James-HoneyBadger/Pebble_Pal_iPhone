@@ -719,16 +719,24 @@ struct HomeView: View {
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         HabitatCard(pet: p, act: { store.act(.pet) }, reaction: store.reaction)
-                        HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        HStack(alignment: .top, spacing: 9) {
                             Image(systemName: p.sleeping ? "moon.stars.fill" : "quote.opening")
-                                .foregroundStyle(.secondary).accessibilityHidden(true)
-                            Text(store.message)
-                                .font(.system(.body, design: .serif))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("petMessage")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(FieldGuide.moss)
+                                .padding(.top, 4)
+                                .accessibilityHidden(true)
+                            Group {
+                                if typeSize.isAccessibilitySize {
+                                    Text(store.message).fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    Text(store.message).lineLimit(2, reservesSpace: true)
+                                }
+                            }
+                            .font(.system(.body, design: .serif))
+                            .accessibilityIdentifier("petMessage")
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.bottom, 3)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 5)
                     }
                     .padding(9)
                     .background(FieldGuide.panel())
@@ -742,16 +750,9 @@ struct HomeView: View {
                                 Button {
                                     if action == .feed { snacks = true } else { store.act(action) }
                                 } label: {
-                                    Label(action == .sleep && p.sleeping ? "Wake" : action.rawValue,
-                                          systemImage: action.icon)
-                                        .font(.subheadline.weight(.semibold))
-                                        .symbolRenderingMode(.hierarchical)
-                                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                                        .padding(.horizontal, 11)
-                                        .padding(.vertical, 2)
-                                        .background(FieldGuide.panel(16))
+                                    careTile(action)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PebbleTouchStyle())
                                 .disabled(p.sleeping && action != .sleep && action != .pet)
                                 .opacity(p.sleeping && action != .sleep && action != .pet ? 0.48 : 1)
                                 .accessibilityIdentifier("care\(action.rawValue)")
@@ -826,6 +827,36 @@ struct HomeView: View {
 
         }
     }
+    private func careTile(_ action: Care) -> some View {
+        let color: Color = switch action {
+        case .feed: Color(red: 0.58, green: 0.35, blue: 0.17)
+        case .pet: Color(red: 0.57, green: 0.26, blue: 0.39)
+        case .polish: Color(red: 0.30, green: 0.42, blue: 0.31)
+        case .sleep: Color(red: 0.35, green: 0.35, blue: 0.60)
+        case .talk: Color(red: 0.23, green: 0.42, blue: 0.55)
+        case .walk: FieldGuide.moss
+        case .music: Color(red: 0.58, green: 0.30, blue: 0.20)
+        }
+        let label = action == .sleep && p.sleeping ? "Wake" : action == .music ? "Tune" : action.rawValue
+        return HStack(spacing: 6) {
+            Image(systemName: action.icon)
+                .font(.system(size: 13, weight: .semibold))
+                .symbolRenderingMode(.hierarchical)
+                .frame(width: 24, height: 26)
+                .foregroundStyle(color)
+                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            Text(label)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(FieldGuide.panel(15))
+        .accessibilityLabel(action == .music ? "Play a tune" : label)
+    }
+
     private var careColumns: [GridItem] {
         typeSize.isAccessibilitySize
             ? [GridItem(.flexible())]
@@ -856,7 +887,9 @@ struct HomeView: View {
                     helpStep("3. Make it yours", "shippingbox",
                              "Finish or head home to put your finds in the field cabinet. Your newest keepsake appears beside your pal. Try a different path next time.")
                     helpStep("Stay a little longer", "heart.fill",
-                             "Play has quick games. Style changes how your pal and its home look. Journal keeps your memories. It’s fine to take a break.")
+                             "Play has quick games. Style changes your pal and its home. Journal keeps your memories. It’s fine to take a break.")
+                    helpStep("Listen in", "music.note",
+                             "Tap Tune to play music for your pal. The separate ambient soundtrack is optional in Settings.")
                 }
                 .padding(22)
                 .frame(maxWidth: 580, alignment: .leading)
@@ -1068,44 +1101,124 @@ struct GamesView: View {
 }
 struct CustomizeView: View {
     @EnvironmentObject var store: PetStore
-    let skins = [("Granite",1),("Marble",1),("Obsidian",3),("Jade",5),("Rose Quartz",7),("Gold",14),("Crystal",18)]
-    let hats = [("None",1),("Top Hat",1),("Bow",1),("Shades",2),("Crown",3),("Flower",4)]
-    let scenes = [("Meadow",1),("Beach",5),("Space",8)]
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var quietMotion
+    private let skins = [("Granite",1),("Marble",1),("Obsidian",3),("Jade",5),("Rose Quartz",7),("Gold",14),("Crystal",18)]
+    private let hats = [("None",1),("Top Hat",1),("Bow",1),("Shades",2),("Crown",3),("Flower",4)]
+    private let scenes = [("Meadow",1),("Beach",5),("Space",8)]
+
     var body: some View {
         NavigationStack {
-            List {
-                HabitatCard(pet: store.pet).listRowInsets(EdgeInsets())
-                options("Stone",skins,store.pet.skin) { store.pet.skin = $0 }
-                options("Accessories",hats,store.pet.accessory) { store.pet.accessory = $0 }
-                options("Scene",scenes,store.pet.scene) { store.pet.scene = $0 }
-            }.navigationTitle("Style")
-        }
-    }
-    func options(_ title:String,_ items:[(String,Int)],_ current:String,_ choose:@escaping(String)->Void) -> some View {
-        Section(title) {
-            ForEach(items,id:\.0) { item in
-                Button { choose(item.0); store.save() } label: {
-                    HStack(spacing: 12) {
-                        if title == "Accessories", let style = PalAccessoryStyle(rawValue: item.0) {
-                            PalAccessoryArtwork(style: style)
-                                .frame(width: 52, height: 25)
-                                .padding(.vertical, 5)
-                        }
-                        Text(item.0)
-                        Spacer()
-                        if item.0 == current { Image(systemName: "checkmark") }
-                        else if store.pet.level < item.1 {
-                            Label("Level \(item.1)", systemImage: "lock").foregroundStyle(.secondary)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HabitatCard(pet: store.pet)
+                            .id(store.pet.scene)
+                            .transition(.opacity)
+                        Text("Make it feel like home")
+                            .font(.system(.title3, design: .serif, weight: .semibold))
+                            .padding(.horizontal, 10)
+                    }
+                    .padding(8)
+                    .background(FieldGuide.panel())
+                    section("Accessories", hats, store.pet.accessory) {
+                        store.pet.accessory = $0
+                    }
+                    section("Stone", skins, store.pet.skin) {
+                        store.pet.skin = $0
+                    }
+                    section("Habitat", scenes, store.pet.scene) {
+                        store.pet.scene = $0
                     }
                 }
-                .disabled(store.pet.level < item.1)
-                .accessibilityIdentifier("styleOption-\(item.0)")
-                .accessibilityValue(item.0 == current ? "Selected" : store.pet.level < item.1 ? "Unlocks at level \(item.1)" : "")
+                .padding(16)
+                .frame(maxWidth: 610)
+                .frame(maxWidth: .infinity)
+            }
+            .background(FieldGuide.paper.ignoresSafeArea())
+            .navigationTitle("Style")
+        }
+    }
+
+    private var columns: [GridItem] {
+        typeSize.isAccessibilitySize ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 94), spacing: 9)]
+    }
+
+    private func section(_ title: String, _ items: [(String, Int)], _ current: String,
+                         _ choose: @escaping (String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            FieldGuide.label(title)
+            LazyVGrid(columns: columns, spacing: 9) {
+                ForEach(items, id: \.0) { item in
+                    let selected = item.0 == current
+                    let locked = store.pet.level < item.1
+                    Button {
+                        guard !selected else { return }
+                        withAnimation(quietMotion ? nil : .easeInOut(duration: 0.24)) {
+                            choose(item.0)
+                        }
+                        store.save()
+                    } label: {
+                        VStack(spacing: 5) {
+                            swatch(item.0, title: title)
+                                .frame(height: 32)
+                                .accessibilityHidden(true)
+                            Text(item.0)
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Group {
+                                if selected { Label("Selected", systemImage: "checkmark.circle.fill") }
+                                else if locked { Label("Level \(item.1)", systemImage: "lock") }
+                                else { Text("Available") }
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(selected ? FieldGuide.moss : .secondary)
+                            .accessibilityHidden(true)
+                        }
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 94)
+                        .background(FieldGuide.panel(15))
+                        .overlay(RoundedRectangle(cornerRadius: 15)
+                            .strokeBorder(FieldGuide.moss.opacity(selected ? 0.65 : 0), lineWidth: 1.4))
+                    }
+                    .buttonStyle(PebbleTouchStyle())
+                    .foregroundStyle(.primary)
+                    .disabled(locked)
+                    .opacity(locked ? 0.65 : 1)
+                    .accessibilityIdentifier("styleOption-\(item.0)")
+                    .accessibilityLabel(item.0)
+                    .accessibilityValue(selected ? "Selected" : locked ? "Unlocks at level \(item.1)" : "Available")
+                }
             }
         }
     }
+
+    @ViewBuilder private func swatch(_ item: String, title: String) -> some View {
+        if title == "Accessories", let style = PalAccessoryStyle(rawValue: item) {
+            PalAccessoryArtwork(style: style).frame(width: 59, height: 31)
+        } else if title == "Accessories" {
+            Image(systemName: "circle.dashed").font(.title2).foregroundStyle(.secondary)
+        } else if title == "Habitat", let habitat = Habitat(rawValue: item) {
+            HabitatIllustration(habitat: habitat)
+                .frame(width: 54, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+        } else {
+            let shades: [String: Color] = [
+                "Granite": .gray, "Marble": .init(red: 0.79, green: 0.76, blue: 0.69),
+                "Obsidian": .init(red: 0.27, green: 0.33, blue: 0.43),
+                "Jade": .init(red: 0.29, green: 0.59, blue: 0.45),
+                "Rose Quartz": .pink, "Gold": .orange, "Crystal": .cyan
+            ]
+            RockShape()
+                .fill(LinearGradient(colors: [.white, shades[item] ?? .gray, .black.opacity(0.62)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: 43, height: 32)
+        }
+    }
 }
+
 struct JournalView: View {
     @EnvironmentObject var store: PetStore
     var body: some View {
