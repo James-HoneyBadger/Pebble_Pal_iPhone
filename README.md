@@ -11,7 +11,7 @@ Open `PebblePal.xcodeproj` in Xcode. Select the PebblePal scheme and an iPhone r
 Run the model tests:
 
 ```sh
-swiftc PebblePal/Pet.swift Tests/main.swift -o /tmp/pebble-tests
+swiftc PebblePal/Pet.swift PebblePal/PebbleAudio.swift Tests/main.swift -o /tmp/pebble-tests
 /tmp/pebble-tests
 ```
 

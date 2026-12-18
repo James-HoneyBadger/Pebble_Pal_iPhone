@@ -171,3 +171,24 @@ try PetPersistence.save(recoveredExpedition.pet, to: saveURL)
 try Data("bad again".utf8).write(to: saveURL)
 assert(PetPersistence.load(from: saveURL).recovered)
 print("Expedition choices, collection, legacy migration, and recovery tests passed.")
+
+
+let audioLoop = ToneBank.fieldNotesLoop()
+let audioCue = ToneBank.sound([(0, 72, 0.32, 0.5)])
+func validatePCM(_ data: Data) {
+    assert(data.count > 44 && data.count.isMultiple(of: 2))
+    assert(String(decoding: data.prefix(4), as: UTF8.self) == "RIFF")
+    assert(String(decoding: data[8..<12], as: UTF8.self) == "WAVE")
+    assert(String(decoding: data[36..<40], as: UTF8.self) == "data")
+    let samples = stride(from: 44, to: data.count, by: 2).map {
+        Int(Int16(bitPattern: UInt16(data[$0]) | UInt16(data[$0 + 1]) << 8))
+    }
+    assert(samples.first == 0 && samples.last == 0)
+    guard let peak = samples.map({ abs($0) }).max() else { preconditionFailure("missing audio samples") }
+    assert((500..<Int(Int16.max)).contains(peak), "audio must be audible but not clip")
+}
+validatePCM(audioCue)
+validatePCM(audioLoop)
+assert(audioLoop.count > ToneBank.rate * 2 * 14 && audioLoop.count < ToneBank.rate * 2 * 15)
+assert(ToneBank.fieldNotesLoop() == audioLoop)
+print("Original sound and music PCM tests passed.")

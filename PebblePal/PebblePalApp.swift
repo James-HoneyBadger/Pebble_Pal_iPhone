@@ -1,15 +1,22 @@
 import SwiftUI
 import Combine
 import UIKit
-import AudioToolbox
+
+struct PalReaction: Equatable {
+    let sequence: Int
+    let care: Care
+}
 
 @MainActor final class PetStore: ObservableObject {
     @Published var pet: Pet
     @Published var message = "Hello, friend!"
     @Published var storageError = false
     @Published var recoveredSave = false
+    @Published private(set) var reaction: PalReaction?
+    private var reactionSequence = 0
     private var unreadableSave = false
-    @AppStorage("soundEnabled") var sound = true
+    @AppStorage("soundEnabled") private(set) var sound = true
+    @AppStorage("musicEnabled") private(set) var music = false
     private let url: URL
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -29,9 +36,40 @@ import AudioToolbox
         } catch { storageError = true }
     }
     func act(_ care: Care, snack: Snack? = nil) {
+        let before = pet.counts[care.rawValue, default: 0]
         message = pet.care(care, snack: snack)
-        if sound && care == .music { AudioServicesPlaySystemSound(1104) }
+        if pet.counts[care.rawValue, default: 0] > before {
+            reactionSequence &+= 1
+            reaction = PalReaction(sequence: reactionSequence, care: care)
+            let cue: PebbleAudio.Cue = switch care {
+            case .pet: .pet
+            case .feed: .feed
+            case .polish: .polish
+            case .sleep: .sleep
+            case .talk: .talk
+            case .walk: .walk
+            case .music: .music
+            }
+            playCue(cue)
+        }
         save()
+    }
+    func playCue(_ cue: PebbleAudio.Cue) {
+        if sound { PebbleAudio.shared.play(cue) }
+    }
+    func toggleSounds() {
+        objectWillChange.send()
+        sound.toggle()
+        if !sound { PebbleAudio.shared.stopEffects() }
+    }
+    func toggleMusic() {
+        objectWillChange.send()
+        music.toggle()
+        PebbleAudio.shared.setMusic(music)
+    }
+    func updateAudio(active: Bool) {
+        if active { PebbleAudio.shared.setMusic(music) }
+        else { PebbleAudio.shared.suspend() }
     }
     func tick() { pet.advance(); save() }
     func visit() { pet.visit(); save() }
@@ -51,8 +89,10 @@ import AudioToolbox
     var body: some Scene {
         WindowGroup {
             RootView().environmentObject(store)
+                .onAppear { store.updateAudio(active: phase == .active) }
                 .onReceive(timer) { _ in if phase == .active { store.tick() } }
                 .onChange(of: phase) { _, value in
+                    store.updateAudio(active: value == .active)
                     if value == .active { store.visit() } else { store.save() }
                 }
         }
@@ -214,7 +254,16 @@ private struct HabitatIllustration: View {
 
 struct RockView: View {
     let pet: Pet
+    var animated = false
+    var reaction: PalReaction? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var blinking = false
+    @State private var lift = false
+    @State private var sparkle = false
+
+    private var moves: Bool { animated && !reduceMotion && phase == .active }
+    private var blinks: Bool { moves && !pet.sleeping }
 
     private var shade: Color {
         switch pet.skin {
@@ -280,7 +329,9 @@ struct RockView: View {
                         ZStack(alignment: .topLeading) {
                             Ellipse().fill(edge).frame(width: 15, height: pet.happiness < 30 ? 15 : 21)
                             Circle().fill(.white).frame(width: 4, height: 4).offset(x: 3, y: 3)
-                        }.frame(width: 20, height: 21)
+                        }
+                        .scaleEffect(x: 1, y: blinks && blinking ? 0.10 : 1, anchor: .center)
+                        .frame(width: 20, height: 21)
                     }
                 }
             }.offset(y: -6)
@@ -305,7 +356,53 @@ struct RockView: View {
             }
         }
         .frame(height: 154)
+        .scaleEffect(x: moves && lift ? 0.97 : 1, y: moves && lift ? 1.055 : 1, anchor: .bottom)
+        .offset(y: moves && lift ? -8 : 0)
+        .overlay {
+            if moves && sparkle {
+                ZStack {
+                    Image(systemName: "sparkle").font(.system(size: 22, weight: .medium))
+                        .offset(x: -79, y: -44)
+                    Image(systemName: "sparkle").font(.system(size: 15, weight: .semibold))
+                        .offset(x: 80, y: -25)
+                    Image(systemName: "sparkle").font(.system(size: 12, weight: .medium))
+                        .offset(x: 56, y: -56)
+                }
+                .foregroundStyle(Color(red: 1, green: 0.96, blue: 0.72))
+                .shadow(color: .black.opacity(0.28), radius: 1, y: 1)
+                .transition(.opacity)
+                .allowsHitTesting(false)
+            }
+        }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: pet.sleeping)
+        .task(id: blinks) {
+            blinking = false
+            guard blinks else { return }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(4.6))
+                    withAnimation(.easeIn(duration: 0.075)) { blinking = true }
+                    try await Task.sleep(for: .milliseconds(95))
+                    withAnimation(.easeOut(duration: 0.10)) { blinking = false }
+                } catch { return }
+            }
+        }
+        .task(id: reaction?.sequence) {
+            lift = false
+            sparkle = false
+            guard moves, let reaction, [.pet, .polish, .feed, .music].contains(reaction.care) else { return }
+            guard !pet.sleeping else { return }
+            withAnimation(.easeOut(duration: 0.13)) {
+                lift = true
+                sparkle = reaction.care == .polish
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.49)) { lift = false }
+                try await Task.sleep(for: .milliseconds(260))
+                withAnimation(.easeOut(duration: 0.20)) { sparkle = false }
+            } catch { return }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -313,6 +410,7 @@ struct RockView: View {
 private struct HabitatCard: View {
     let pet: Pet
     var act: (() -> Void)? = nil
+    var reaction: PalReaction? = nil
 
     private var habitat: Habitat { Habitat(rawValue: pet.scene) ?? .meadow }
 
@@ -323,7 +421,8 @@ private struct HabitatCard: View {
                 Spacer(minLength: 65)
                 if let act {
                     Button(action: act) {
-                        RockView(pet: pet).frame(maxWidth: .infinity).contentShape(Rectangle())
+                        RockView(pet: pet, animated: true, reaction: reaction)
+                            .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
                     .buttonStyle(PebbleTouchStyle())
                     .accessibilityLabel("Pet \(pet.name)")
@@ -344,17 +443,9 @@ private struct HabitatCard: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if let find = pet.lastExpeditionFind {
-                VStack(spacing: 2) {
-                    Image(systemName: find.symbol)
-                        .font(.title3.weight(.medium))
-                        .symbolRenderingMode(.hierarchical)
-                    Capsule().fill(Color(red: 0.53, green: 0.41, blue: 0.24))
-                        .frame(width: 26, height: 3)
-                }
-                .foregroundStyle(Color(red: 0.25, green: 0.30, blue: 0.23))
-                .padding(8)
-                .background(Color(red: 1, green: 0.98, blue: 0.91), in: RoundedRectangle(cornerRadius: 12))
-                .padding(12)
+                SpecimenBadge(find: find)
+                    .frame(width: 45, height: 43)
+                    .padding(12)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("On display: \(find.name)")
                 .accessibilityIdentifier("homeKeepsake")
@@ -412,7 +503,7 @@ struct HomeView: View {
                             .foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        HabitatCard(pet: p) { store.act(.pet) }
+                        HabitatCard(pet: p, act: { store.act(.pet) }, reaction: store.reaction)
                         HStack(alignment: .firstTextBaseline, spacing: 9) {
                             Image(systemName: p.sleeping ? "moon.stars.fill" : "quote.opening")
                                 .foregroundStyle(.secondary).accessibilityHidden(true)
@@ -488,7 +579,8 @@ struct HomeView: View {
                     ToolbarItem(placement:.topBarLeading) { Button("Rename") { draft = p.name; rename = true } }
                     ToolbarItem(placement:.topBarTrailing) {
                         Menu {
-                            Button(store.sound ? "Mute sounds" : "Enable sounds") { store.sound.toggle() }
+                            Button(store.sound ? "Turn sound effects off" : "Turn sound effects on") { store.toggleSounds() }
+                            Button(store.music ? "Turn ambient music off" : "Turn ambient music on") { store.toggleMusic() }
                             ShareLink(item:"Meet \(p.name), my level \(p.level) Pebble Pal!")
                             Button("Reset pet",role:.destructive) { reset = true }
                         } label: { Image(systemName:"gearshape") }.accessibilityLabel("Settings")
@@ -631,7 +723,11 @@ struct GamesView: View {
     }
     func rps(_ i:Int) {
         let j = Int.random(in:0..<3), win = (i+2)%3 == j
-        if store.pet.play(win:win) { result = "You: \(moves[i]) · Pal: \(moves[j]). " + (i == j ? "Draw!" : win ? "You win!" : "Pal wins!"); store.save() }
+        if store.pet.play(win:win) {
+            result = "You: \(moves[i]) · Pal: \(moves[j]). " + (i == j ? "Draw!" : win ? "You win!" : "Pal wins!")
+            store.playCue(win ? .discovery : .play)
+            store.save()
+        }
     }
     func flip(_ i:Int) {
         revealed.append(i)
@@ -639,7 +735,10 @@ struct GamesView: View {
         let a = revealed[0], b = revealed[1]
         if cards[a] == cards[b] {
             matched.formUnion([a,b]); revealed = []
-            if matched.count == cards.count { _ = store.pet.play(win:true); store.save() }
+            if matched.count == cards.count {
+                if store.pet.play(win: true) { store.playCue(.discovery) }
+                store.save()
+            }
         } else {
             locked=true; let token = round
             DispatchQueue.main.asyncAfter(deadline:.now()+0.7) { guard token == round else { return }; revealed=[]; locked=false }

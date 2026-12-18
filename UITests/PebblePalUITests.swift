@@ -3,6 +3,36 @@ import XCTest
 final class PebblePalUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    func testAudioControlsAreIndependent() {
+        let app = XCUIApplication()
+        app.launch()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let turnOn = app.buttons["Turn ambient music on"]
+        let turnOff = app.buttons["Turn ambient music off"]
+        if turnOff.exists {
+            turnOff.tap()
+            settings.tap()
+        }
+        XCTAssertTrue(turnOn.waitForExistence(timeout: 5))
+        turnOn.tap()
+        settings.tap()
+        XCTAssertTrue(turnOff.waitForExistence(timeout: 5))
+        let effectsOn = app.buttons["Turn sound effects on"]
+        let effectsOff = app.buttons["Turn sound effects off"]
+        let startedOn = effectsOff.exists
+        (startedOn ? effectsOff : effectsOn).tap()
+        settings.tap()
+        XCTAssertTrue((startedOn ? effectsOn : effectsOff).waitForExistence(timeout: 5))
+        XCTAssertTrue(turnOff.exists, "Changing sound effects must not change ambient music")
+        (startedOn ? effectsOn : effectsOff).tap()
+        settings.tap()
+        turnOff.tap()
+        settings.tap()
+        XCTAssertTrue(turnOn.exists)
+    }
+
     func testCareAndExistingNavigation() {
         let app = XCUIApplication()
         app.launch()
@@ -42,6 +72,17 @@ final class PebblePalUITests: XCTestCase {
     func testExpeditionResumesAndKeepsFinds() {
         let app = XCUIApplication()
         app.launch()
+        // This runs only on an isolated test install, not a user's save.
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let reset = app.buttons["Reset pet"].firstMatch
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
+        let confirm = app.buttons["Reset pet"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Pet Rocky"].waitForExistence(timeout: 6))
         openExpeditions(in: app)
         let start = app.buttons["expeditionTrail-creek"]
         tapVisible(start, in: app)
