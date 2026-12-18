@@ -692,7 +692,7 @@ private struct HabitatCard: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if let find = pet.lastExpeditionFind {
+            if let find = pet.habitatFind {
                 SpecimenBadge(find: find)
                     .frame(width: 45, height: 43)
                     .padding(12)

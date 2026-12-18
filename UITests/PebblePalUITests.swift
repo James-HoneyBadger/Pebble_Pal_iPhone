@@ -129,10 +129,13 @@ final class PebblePalUITests: XCTestCase {
         }
         let report = app.descendants(matching: .any)["expeditionReport"].firstMatch
         XCTAssertTrue(report.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["newTrailStamp-curious"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["newTrailStamp-farthest"].firstMatch.exists)
         tapVisible(app.buttons["expeditionCollection"], in: app)
         let specimen = app.descendants(matching: .any)["expeditionSpecimen-riverGlass"].firstMatch
         for _ in 0..<4 where !specimen.isHittable { app.swipeUp() }
         XCTAssertTrue(specimen.exists)
+        tapVisible(app.buttons["displaySpecimen-riverGlass"], in: app)
         capture(app, named: "Pebble Pal 2 — Field cabinet")
         if app.buttons["Done"].exists {
             app.buttons["Done"].tap()
@@ -142,6 +145,11 @@ final class PebblePalUITests: XCTestCase {
         app.tabBars.buttons["My Pal"].tap()
         let keepsake = app.descendants(matching: .any)["homeKeepsake"].firstMatch
         XCTAssertTrue(keepsake.waitForExistence(timeout: 6))
+        XCTAssertEqual(keepsake.label, "On display: River glass")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(keepsake.waitForExistence(timeout: 6))
+        XCTAssertEqual(keepsake.label, "On display: River glass")
         capture(app, named: "Pebble Pal 2 — Home with a keepsake")
     }
 

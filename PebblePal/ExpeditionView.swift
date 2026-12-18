@@ -15,6 +15,7 @@ struct ExpeditionView: View {
                 } else {
                     if let report = progress.report { recap(report) }
                     trailPicker
+                    notebook
                 }
                 cabinetButton
             }
@@ -66,6 +67,9 @@ struct ExpeditionView: View {
                             Text(trail == .creek && progress.finishedTrails.isEmpty
                                  ? "A good first walk" : trail.detail)
                                 .font(.subheadline).foregroundStyle(.secondary)
+                            let found = progress.finds.filter { $0.trail == trail }.count
+                            Text("\(found)/4 finds · \(progress.stamps(for: trail).count)/3 stamps")
+                                .font(.caption).foregroundStyle(.secondary)
                             if progress.finishedTrails.contains(trail) {
                                 Label("Trail explored", systemImage: "checkmark.circle")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -86,6 +90,43 @@ struct ExpeditionView: View {
                 .accessibilityHint("Start this trail")
             }
         }
+    }
+
+    private var notebook: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Try different paths with your pal. Stamps stay earned forever; there is no deadline.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                ForEach(ExpeditionTrail.allCases) { trail in
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(trail.title).font(.subheadline.weight(.semibold))
+                        ForEach(TrailStamp.allCases) { stamp in
+                            let earned = progress.stamps(for: trail).contains(stamp)
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: earned ? stamp.symbol : "circle")
+                                    .foregroundStyle(earned ? tint(trail) : Color.secondary)
+                                    .frame(width: 24).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(stamp.title).font(.subheadline.weight(.medium))
+                                    Text(stamp.detail).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityValue(earned ? "Earned" : "Not yet earned")
+                            .accessibilityIdentifier("trailStamp-\(trail.rawValue)-\(stamp.rawValue)")
+                        }
+                    }
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            let count = ExpeditionTrail.allCases.reduce(0) { $0 + progress.stamps(for: $1).count }
+            Label("Field notebook · \(count)/9 stamps", systemImage: "book.closed")
+                .font(.headline)
+        }
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityIdentifier("fieldNotebook")
     }
 
 
@@ -269,6 +310,19 @@ struct ExpeditionView: View {
                     Label(find.name, systemImage: find.symbol).font(.subheadline.weight(.medium))
                 }
             }
+            if let stamps = report.newStamps, !stamps.isEmpty {
+                Divider()
+                Text("New notebook stamps").font(.subheadline.weight(.semibold))
+                ForEach(stamps) { stamp in
+                    Label(stamp.title, systemImage: stamp.symbol)
+                        .font(.subheadline)
+                        .accessibilityIdentifier("newTrailStamp-\(stamp.rawValue)")
+                }
+            }
+            if report.completed && progress.stamps(for: report.trail).count == TrailStamp.allCases.count {
+                Text("Every stamp on this trail is yours. Take your pal out just for the scenery anytime.")
+                    .font(.subheadline)
+            }
             if report.xp > 0 { Text("+\(report.xp) XP").font(.caption.weight(.semibold)) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,6 +347,18 @@ struct ExpeditionView: View {
     private var cabinet: some View {
         NavigationStack {
             List {
+                Section("Habitat display") {
+                    Text("Choose a specimen to keep beside your pal, or show the latest discovery.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    if let pinned = progress.displayedFind {
+                        Label("Displaying \(pinned.name)", systemImage: "pin.fill")
+                            .font(.subheadline)
+                        Button("Show latest discovery instead") {
+                            if store.pet.displaySpecimen(nil) { store.save() }
+                        }
+                        .accessibilityIdentifier("displayLatestFind")
+                    }
+                }
                 ForEach(ExpeditionTrail.allCases) { trail in
                     Section(trail.title) {
                         ForEach(ExpeditionFind.allCases.filter { $0.trail == trail }) { find in
@@ -308,6 +374,17 @@ struct ExpeditionView: View {
                                 }
                                 .accessibilityElement(children: .combine)
                                 .accessibilityIdentifier("expeditionSpecimen-\(find.rawValue)")
+                                Button {
+                                    if store.pet.displaySpecimen(find) {
+                                        store.message = "Let's keep \(find.name) close!"
+                                        store.save()
+                                    }
+                                } label: {
+                                    Label(progress.displayedFind == find ? "Displayed at home" : "Display at home",
+                                          systemImage: progress.displayedFind == find ? "pin.fill" : "pin")
+                                }
+                                .disabled(progress.displayedFind == find)
+                                .accessibilityIdentifier("displaySpecimen-\(find.rawValue)")
                             } else {
                                 Label("Not yet found", systemImage: "lock")
                                     .foregroundStyle(.secondary)

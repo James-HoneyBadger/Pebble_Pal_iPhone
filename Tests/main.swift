@@ -225,3 +225,61 @@ assert(restored.name == real.name)
 assert(real.level == 2 && real.energy == 41 && real.expeditions == nil)
 print("QA-only session creates a fully unlocked copy without mutating the original.")
 #endif
+
+// Enumerate all legal completed routes, proving all notebook stamps are
+// reachable on every trail and that repeat routes do not award them twice.
+func routes(_ trail: ExpeditionTrail, _ index: Int = 0,
+            _ supplies: Int = ExpeditionRun.startingSupplies, _ choices: [String] = []) -> [[String]] {
+    if index == trail.stops.count { return [choices] }
+    return trail.stops[index].choices.filter { supplies + $0.supplyChange >= 0 }.flatMap {
+        routes(trail, index + 1, min(ExpeditionRun.maxSupplies, supplies + $0.supplyChange), choices + [$0.id])
+    }
+}
+var notebookPal = Pet()
+for trail in ExpeditionTrail.allCases {
+    for path in routes(trail) {
+        assert(notebookPal.startExpedition(trail))
+        let id = notebookPal.expeditions!.active!.id
+        let previous = notebookPal.expeditions!.stamps(for: trail)
+        for (index, choice) in path.enumerated() {
+            assert(notebookPal.takeExpeditionChoice(choice, runID: id, stopIndex: index))
+        }
+        let current = notebookPal.expeditions!.stamps(for: trail)
+        assert(current.isSuperset(of: previous))
+        assert(Set(notebookPal.expeditions!.report!.newStamps!) == current.subtracting(previous))
+        assert(notebookPal.expeditions!.isValid)
+    }
+    assert(notebookPal.expeditions!.stamps(for: trail) == Set(TrailStamp.allCases))
+    assert(notebookPal.startExpedition(trail))
+    let id = notebookPal.expeditions!.active!.id
+    for (index, choice) in routes(trail).first!.enumerated() {
+        assert(notebookPal.takeExpeditionChoice(choice, runID: id, stopIndex: index))
+    }
+    assert(notebookPal.expeditions!.report!.newStamps!.isEmpty)
+}
+assert(notebookPal.trophies.contains("Field notebook complete"))
+assert(notebookPal.displaySpecimen(.riverGlass))
+assert(notebookPal.habitatFind == .riverGlass)
+assert(notebookPal.startExpedition(.creek))
+let returning = notebookPal.expeditions!.active!.id
+assert(notebookPal.returnFromExpedition(runID: returning))
+assert(notebookPal.expeditions!.report!.newStamps == nil)
+try PetPersistence.save(notebookPal, to: saveURL)
+var reloadedNotebook = PetPersistence.load(from: saveURL).pet
+assert(reloadedNotebook.habitatFind == .riverGlass)
+assert(reloadedNotebook.trophies.contains("Field notebook complete"))
+assert(reloadedNotebook.displaySpecimen(nil))
+assert(reloadedNotebook.habitatFind == reloadedNotebook.lastExpeditionFind)
+var emptyCabinet = Pet()
+assert(emptyCabinet.startExpedition(.creek))
+assert(!emptyCabinet.displaySpecimen(.riverGlass))
+assert(emptyCabinet.habitatFind == nil)
+// Original V2 saves omit both newly added optional fields.
+var oldV2 = migrated
+oldV2.expeditions!.stamps = nil
+oldV2.expeditions!.displayedFind = nil
+oldV2.expeditions!.report!.newStamps = nil
+let oldV2Reloaded = try JSONDecoder().decode(Pet.self, from: JSONEncoder().encode(oldV2))
+assert(oldV2Reloaded.expeditions!.finds == oldV2.expeditions!.finds)
+assert(oldV2Reloaded.expeditions!.isValid)
+print("All nine notebook stamps reachable; replay, pinning, and old V2 save tests passed.")

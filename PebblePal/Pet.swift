@@ -220,11 +220,46 @@ struct ExpeditionRun: Codable {
     }
 }
 
+// A notebook stamp is a voluntary route goal, not a daily obligation.
+enum TrailStamp: String, CaseIterable, Codable, Identifiable {
+    case curious, cozy, farthest
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .curious: "Curious traveler"
+        case .cozy: "Easy does it"
+        case .farthest: "The scenic way"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .curious: "Finish with at least two specimens in your pack."
+        case .cozy: "Finish with at least five supplies to spare."
+        case .farthest: "Collect the specimen at the final stop and finish."
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .curious: "binoculars.fill"
+        case .cozy: "cup.and.saucer.fill"
+        case .farthest: "flag.fill"
+        }
+    }
+    func earned(on run: ExpeditionRun) -> Bool {
+        switch self {
+        case .curious: run.carried.count >= 2
+        case .cozy: run.supplies >= 5
+        case .farthest: run.trail.stops.last?.choices.compactMap(\.find).contains(where: { run.carried.contains($0) }) == true
+        }
+    }
+}
+
 struct ExpeditionReport: Codable {
     var trail: ExpeditionTrail
     var completed: Bool
     var newFinds: [ExpeditionFind]
     var xp: Int
+    var newStamps: [TrailStamp]? = nil
 }
 
 struct ExpeditionProgress: Codable {
@@ -233,10 +268,20 @@ struct ExpeditionProgress: Codable {
     var finishedTrails: Set<ExpeditionTrail> = []
     var lastFind: ExpeditionFind?
     var report: ExpeditionReport?
+    // Optional keys preserve existing V2 candidates and original V1 saves.
+    var stamps: [ExpeditionTrail: Set<TrailStamp>]? = nil
+    var displayedFind: ExpeditionFind? = nil
 
+    func stamps(for trail: ExpeditionTrail) -> Set<TrailStamp> { stamps?[trail] ?? [] }
     var isValid: Bool {
         guard active?.isValid != false, lastFind.map({ finds.contains($0) }) != false else { return false }
+        guard displayedFind.map({ finds.contains($0) }) != false,
+              stamps?.allSatisfy({ finishedTrails.contains($0.key) }) != false else { return false }
         guard let report else { return true }
+        if let earned = report.newStamps {
+            guard Set(earned).count == earned.count,
+                  earned.isEmpty || (report.completed && Set(earned).isSubset(of: stamps(for: report.trail))) else { return false }
+        }
         return (0...26).contains(report.xp) && Set(report.newFinds).count == report.newFinds.count &&
             report.newFinds.allSatisfy { $0.trail == report.trail && finds.contains($0) }
     }
@@ -254,6 +299,7 @@ struct Pet: Codable {
     // The optional key keeps original v1 JSON saves readable without migration.
     var expeditions: ExpeditionProgress?
     var lastExpeditionFind: ExpeditionFind? { expeditions?.lastFind }
+    var habitatFind: ExpeditionFind? { expeditions?.displayedFind ?? lastExpeditionFind }
     var neededXP: Int { 30 + level * 20 }
     var age: Int { max(0, Calendar.current.dateComponents([.day], from: created, to: Date()).day ?? 0) }
     var interactions: Int { counts.values.reduce(0,+) }
@@ -269,6 +315,9 @@ struct Pet: Codable {
         if !(expeditions?.finds.isEmpty ?? true) { a.append("First field find") }
         if expeditions?.finishedTrails.count == ExpeditionTrail.allCases.count { a.append("Trail friend") }
         if expeditions?.finds.count == ExpeditionFind.allCases.count { a.append("Full field cabinet") }
+        if ExpeditionTrail.allCases.allSatisfy({ expeditions?.stamps(for: $0).count == TrailStamp.allCases.count }) {
+            a.append("Field notebook complete")
+        }
         return a
     }
     mutating func advance(to now: Date = Date()) {
@@ -377,6 +426,14 @@ extension Pet {
         return true
     }
 
+    @discardableResult
+    mutating func displaySpecimen(_ find: ExpeditionFind?) -> Bool {
+        guard var progress = expeditions, find.map({ progress.finds.contains($0) }) != false else { return false }
+        progress.displayedFind = find
+        expeditions = progress
+        return true
+    }
+
     private mutating func finishExpedition(
         _ run: ExpeditionRun, progress: inout ExpeditionProgress, completed: Bool
     ) {
@@ -388,6 +445,15 @@ extension Pet {
                                            newFinds: newFinds, xp: earnedXP)
         if earnedXP > 0 { reward(earnedXP) }
         if completed {
+            var notebook = progress.stamps ?? [:]
+            var stamps = notebook[run.trail] ?? []
+            let newStamps = TrailStamp.allCases.filter { $0.earned(on: run) && stamps.insert($0).inserted }
+            notebook[run.trail] = stamps
+            progress.stamps = notebook
+            progress.report?.newStamps = newStamps
+            if !newStamps.isEmpty {
+                record("Notebook: " + newStamps.map(\.title).joined(separator: ", ") + " at \(run.trail.title).")
+            }
             progress.finishedTrails.insert(run.trail)
             happiness += 8
             bond += 3
