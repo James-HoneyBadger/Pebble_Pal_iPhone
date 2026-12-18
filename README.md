@@ -17,6 +17,6 @@ swiftc PebblePal/Pet.swift Tests/main.swift -o /tmp/pebble-tests
 
 ## Distribution
 
-Version 1.0 is being prepared for the App Store at a planned US price of $3.99, with no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md. Approval and availability are pending.
+The released iPhone edition is on the [App Store](https://apps.apple.com/us/app/pebble-pal/id6847649774). This branch is the [v2 iPhone development candidate](docs/V2.md), not an App Store release. The game has no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md.
 
 [App support](https://honeybadgeruniverse.com/apps/pebble-pal/support.html) · [Privacy policy](https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html)

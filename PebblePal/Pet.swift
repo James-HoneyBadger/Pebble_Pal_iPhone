@@ -32,6 +32,216 @@ struct JournalEntry: Codable, Identifiable {
     var date: Date
     var text: String
 }
+
+enum ExpeditionFind: String, CaseIterable, Codable, Identifiable {
+    case riverGlass, willowSeed, slateArrow, moonStone
+    case sunFlake, ironRose, lichenPrint, thunderEgg
+    case pearlShell, blueGlass, saltStar, fossilFan
+
+    var id: Self { self }
+    var trail: ExpeditionTrail {
+        switch self {
+        case .riverGlass, .willowSeed, .slateArrow, .moonStone: .creek
+        case .sunFlake, .ironRose, .lichenPrint, .thunderEgg: .bluff
+        case .pearlShell, .blueGlass, .saltStar, .fossilFan: .cove
+        }
+    }
+    var name: String {
+        switch self {
+        case .riverGlass: "River glass"
+        case .willowSeed: "Willow seed"
+        case .slateArrow: "Arrow slate"
+        case .moonStone: "Moon pebble"
+        case .sunFlake: "Sunlit mica"
+        case .ironRose: "Iron rose"
+        case .lichenPrint: "Lichen print"
+        case .thunderEgg: "Thunder egg"
+        case .pearlShell: "Pearl shell"
+        case .blueGlass: "Blue beach glass"
+        case .saltStar: "Salt star"
+        case .fossilFan: "Fossil fan"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .riverGlass: "drop.fill"
+        case .willowSeed: "leaf.fill"
+        case .slateArrow: "arrow.up.right"
+        case .moonStone: "moon.fill"
+        case .sunFlake: "sun.max.fill"
+        case .ironRose: "seal.fill"
+        case .lichenPrint: "tree.fill"
+        case .thunderEgg: "bolt.circle.fill"
+        case .pearlShell: "circle.inset.filled"
+        case .blueGlass: "diamond.fill"
+        case .saltStar: "star.fill"
+        case .fossilFan: "fan.fill"
+        }
+    }
+    var note: String {
+        switch self {
+        case .riverGlass: "Smoothed on every side by the running water."
+        case .willowSeed: "A tiny traveler caught in the reeds."
+        case .slateArrow: "A flake of slate shaped like a tiny arrow."
+        case .moonStone: "Pale and cool, even in the afternoon sun."
+        case .sunFlake: "Paper-thin mica that catches the light."
+        case .ironRose: "Rust-red crystals folded like petals."
+        case .lichenPrint: "A loose chip with a map of little green islands."
+        case .thunderEgg: "Plain grey outside, a fine band of color within."
+        case .pearlShell: "A shell fragment with a soft pink sheen."
+        case .blueGlass: "A bottle fragment rounded by the tides."
+        case .saltStar: "A spray of little crystals dried in the sun."
+        case .fossilFan: "Ribs of an ancient shell pressed into stone."
+        }
+    }
+}
+
+struct ExpeditionChoice: Identifiable {
+    let id: String
+    let title: String
+    let supplyChange: Int
+    let find: ExpeditionFind?
+    init(_ id: String, _ title: String, _ supplyChange: Int, _ find: ExpeditionFind? = nil) {
+        self.id = id
+        self.title = title
+        self.supplyChange = supplyChange
+        self.find = find
+    }
+}
+
+struct ExpeditionStop {
+    let name: String
+    let prompt: String
+    let choices: [ExpeditionChoice]
+    init(_ name: String, _ prompt: String, _ choices: ExpeditionChoice...) {
+        self.name = name
+        self.prompt = prompt
+        self.choices = choices
+    }
+}
+
+enum ExpeditionTrail: String, CaseIterable, Codable, Identifiable {
+    case creek, bluff, cove
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .creek: "Willow Creek"
+        case .bluff: "Copper Bluff"
+        case .cove: "Driftwood Cove"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .creek: "leaf.fill"
+        case .bluff: "mountain.2.fill"
+        case .cove: "water.waves"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .creek: "Footbridges, quiet reeds, and water-worn stones."
+        case .bluff: "A sunny climb with little seams of color."
+        case .cove: "Tide pools and the treasures the sea leaves behind."
+        }
+    }
+    var stops: [ExpeditionStop] {
+        switch self {
+        case .creek:
+            [
+                ExpeditionStop("The footbridge", "Something glints below the old boards. The riverbank stays dry.",
+                               ExpeditionChoice("bridge", "Look under the bridge", -2, .riverGlass),
+                               ExpeditionChoice("bank", "Follow the bank", 0)),
+                ExpeditionStop("The reed bed", "The reed tops nod in the breeze. There’s a clean spring on the far side.",
+                               ExpeditionChoice("reeds", "Part the reeds", -2, .willowSeed),
+                               ExpeditionChoice("spring", "Top up at the spring", 1)),
+                ExpeditionStop("Slate crossing", "Little chips of slate poke out of the shallows. A warm log makes a good break.",
+                               ExpeditionChoice("slate", "Step across the slate", -3, .slateArrow),
+                               ExpeditionChoice("rest", "Rest on the log", 2)),
+                ExpeditionStop("The willow bend", "A pale pebble lies just past the bend. The meadow path goes straight home.",
+                               ExpeditionChoice("bend", "Wade around the bend", -3, .moonStone),
+                               ExpeditionChoice("meadow", "Take the meadow path", 0))
+            ]
+        case .bluff:
+            [
+                ExpeditionStop("The bright slope", "Mica flashes on the steep slope; the low trail stays shaded.",
+                               ExpeditionChoice("mica", "Climb to the mica seam", -3, .sunFlake),
+                               ExpeditionChoice("shade", "Stay in the shade", 1)),
+                ExpeditionStop("Red outcrop", "Rusty flower shapes show in a crack. The broad ledge is easier going.",
+                               ExpeditionChoice("outcrop", "Look in the red crack", -3, .ironRose),
+                               ExpeditionChoice("ledge", "Follow the broad ledge", 0)),
+                ExpeditionStop("Lichen shelf", "A loose chip has a lichen pattern. You can also stop for lunch.",
+                               ExpeditionChoice("lichen", "Pick up the loose chip", -1, .lichenPrint),
+                               ExpeditionChoice("lunch", "Stop for lunch", 3)),
+                ExpeditionStop("The high ridge", "A broken thunder egg sits beside the ridge path. The low route is clear.",
+                               ExpeditionChoice("ridge", "Visit the high ridge", -4, .thunderEgg),
+                               ExpeditionChoice("low", "Take the low route", 0))
+            ]
+        case .cove:
+            [
+                ExpeditionStop("Shell line", "The shore curves toward a line of shells. Driftwood makes a shorter crossing.",
+                               ExpeditionChoice("shells", "Look along the shell line", -1, .pearlShell),
+                               ExpeditionChoice("timber", "Cross at the driftwood", 0)),
+                ExpeditionStop("The tide pool", "A sliver of blue rests underwater. The little beach behind you is sheltered.",
+                               ExpeditionChoice("pool", "Peer into the tide pool", -3, .blueGlass),
+                               ExpeditionChoice("beach", "Rest on the beach", 2)),
+                ExpeditionStop("Salt rocks", "Salt has dried to stars on a warm ledge. The rocks below are easier.",
+                               ExpeditionChoice("salt", "Climb to the salt ledge", -2, .saltStar),
+                               ExpeditionChoice("lowrocks", "Follow the low rocks", 1)),
+                ExpeditionStop("Fossil point", "A fossil fan is visible across the sandbar; the dunes lead back without a detour.",
+                               ExpeditionChoice("sandbar", "Cross the sandbar", -4, .fossilFan),
+                               ExpeditionChoice("dunes", "Walk home through the dunes", 0))
+            ]
+        }
+    }
+}
+
+struct ExpeditionRun: Codable {
+    static let startingSupplies = 6
+    static let maxSupplies = 7
+
+    var id = UUID()
+    var trail: ExpeditionTrail
+    var stopIndex = 0
+    var supplies = startingSupplies
+    var carried: [ExpeditionFind] = []
+    var lastFind: ExpeditionFind?
+
+    var nextStop: ExpeditionStop? {
+        let stops = trail.stops
+        return stops.indices.contains(stopIndex) ? stops[stopIndex] : nil
+    }
+    func canTake(_ choice: ExpeditionChoice) -> Bool { supplies + choice.supplyChange >= 0 }
+    var isValid: Bool {
+        nextStop != nil && (0...Self.maxSupplies).contains(supplies) &&
+        carried.count <= stopIndex && Set(carried).count == carried.count &&
+        carried.allSatisfy { $0.trail == trail } &&
+        (lastFind.map { carried.last == $0 } ?? true)
+    }
+}
+
+struct ExpeditionReport: Codable {
+    var trail: ExpeditionTrail
+    var completed: Bool
+    var newFinds: [ExpeditionFind]
+    var xp: Int
+}
+
+struct ExpeditionProgress: Codable {
+    var active: ExpeditionRun?
+    var finds: Set<ExpeditionFind> = []
+    var finishedTrails: Set<ExpeditionTrail> = []
+    var lastFind: ExpeditionFind?
+    var report: ExpeditionReport?
+
+    var isValid: Bool {
+        guard active?.isValid != false, lastFind.map({ finds.contains($0) }) != false else { return false }
+        guard let report else { return true }
+        return (0...26).contains(report.xp) && Set(report.newFinds).count == report.newFinds.count &&
+            report.newFinds.allSatisfy { $0.trail == report.trail && finds.contains($0) }
+    }
+}
+
 struct Pet: Codable {
     var name = "Rocky"
     var happiness = 80.0, fullness = 70.0, energy = 100.0, cleanliness = 90.0, bond = 10.0
@@ -41,6 +251,9 @@ struct Pet: Codable {
     var created = Date(), updated = Date(), lastVisit = Date()
     var counts: [String: Int] = [:]
     var journal: [JournalEntry] = []
+    // The optional key keeps original v1 JSON saves readable without migration.
+    var expeditions: ExpeditionProgress?
+    var lastExpeditionFind: ExpeditionFind? { expeditions?.lastFind }
     var neededXP: Int { 30 + level * 20 }
     var age: Int { max(0, Calendar.current.dateComponents([.day], from: created, to: Date()).day ?? 0) }
     var interactions: Int { counts.values.reduce(0,+) }
@@ -53,14 +266,30 @@ struct Pet: Codable {
         if level >= 5 { a.append("Growing up") }
         if wins >= 5 { a.append("Game champion") }
         if streak >= 7 { a.append("One week together") }
+        if !(expeditions?.finds.isEmpty ?? true) { a.append("First field find") }
+        if expeditions?.finishedTrails.count == ExpeditionTrail.allCases.count { a.append("Trail friend") }
+        if expeditions?.finds.count == ExpeditionFind.allCases.count { a.append("Full field cabinet") }
         return a
     }
     mutating func advance(to now: Date = Date()) {
-        let hours = min(8, max(0, now.timeIntervalSince(updated) / 3600))
+        // A visit is a welcome, not a deadline. Absence is bounded, never
+        // lowers bond, and cannot take a healthy pal below its care floors.
+        let hours = min(6, max(0, now.timeIntervalSince(updated) / 3600))
         guard hours > 0 else { return }
-        if sleeping { energy += hours * 360; fullness -= hours * 3.6 }
-        else { happiness -= hours * 36; fullness -= hours * 28.8; energy -= hours * 21.6; cleanliness -= hours * 14.4; bond -= hours * 7.2 }
-        clamp(); updated = now
+        func reduced(_ value: Double, at rate: Double, floor: Double) -> Double {
+            min(value, max(floor, value - hours * rate))
+        }
+        if sleeping {
+            energy += hours * 120
+            fullness = reduced(fullness, at: 2, floor: 35)
+        } else {
+            happiness = reduced(happiness, at: 4, floor: 40)
+            fullness = reduced(fullness, at: 4.8, floor: 35)
+            energy = reduced(energy, at: 3.5, floor: 30)
+            cleanliness = reduced(cleanliness, at: 2.5, floor: 45)
+        }
+        clamp()
+        updated = now
     }
     mutating func visit(_ now: Date = Date()) {
         advance(to: now)
@@ -109,16 +338,81 @@ struct Pet: Codable {
     }
 }
 
+
+extension Pet {
+    @discardableResult
+    mutating func startExpedition(_ trail: ExpeditionTrail) -> Bool {
+        var progress = expeditions ?? ExpeditionProgress()
+        guard progress.active == nil else { return false }
+        progress.active = ExpeditionRun(trail: trail)
+        expeditions = progress
+        return true
+    }
+
+    // A stale button from the previous stop must not act on the current one.
+    @discardableResult
+    mutating func takeExpeditionChoice(_ choiceID: String, runID: UUID, stopIndex: Int) -> Bool {
+        guard var progress = expeditions, var run = progress.active,
+              run.id == runID, run.stopIndex == stopIndex,
+              let stop = run.nextStop, let choice = stop.choices.first(where: { $0.id == choiceID }),
+              run.canTake(choice) else { return false }
+        run.supplies = min(ExpeditionRun.maxSupplies, run.supplies + choice.supplyChange)
+        run.lastFind = choice.find
+        if let find = choice.find { run.carried.append(find) }
+        run.stopIndex += 1
+        if run.nextStop == nil {
+            finishExpedition(run, progress: &progress, completed: true)
+        } else {
+            progress.active = run
+        }
+        expeditions = progress
+        return true
+    }
+
+    @discardableResult
+    mutating func returnFromExpedition(runID: UUID) -> Bool {
+        guard var progress = expeditions, let run = progress.active, run.id == runID else { return false }
+        finishExpedition(run, progress: &progress, completed: false)
+        expeditions = progress
+        return true
+    }
+
+    private mutating func finishExpedition(
+        _ run: ExpeditionRun, progress: inout ExpeditionProgress, completed: Bool
+    ) {
+        let newFinds = run.carried.filter { progress.finds.insert($0).inserted }
+        if let newest = newFinds.last { progress.lastFind = newest }
+        let earnedXP = newFinds.count * 4 + (completed ? 10 : 0)
+        progress.active = nil
+        progress.report = ExpeditionReport(trail: run.trail, completed: completed,
+                                           newFinds: newFinds, xp: earnedXP)
+        if earnedXP > 0 { reward(earnedXP) }
+        if completed {
+            progress.finishedTrails.insert(run.trail)
+            happiness += 8
+            bond += 3
+            clamp()
+        }
+        if !newFinds.isEmpty { record("Found " + newFinds.map(\.name).joined(separator: ", ") + " at \(run.trail.title).") }
+        else if completed { record("Finished the \(run.trail.title) trail.") }
+    }
+}
+
 /// Save atomically and keep the previous valid state for crash/corruption recovery.
 enum PetPersistence {
     static func backup(_ url: URL) -> URL { url.appendingPathExtension("backup") }
+    private static func validatedPet(in data: Data) -> Pet? {
+        guard let pet = try? JSONDecoder().decode(Pet.self, from: data),
+              pet.level > 0, pet.level <= 1_000_000, pet.xp >= 0, pet.xp < pet.neededXP,
+              pet.expeditions?.isValid != false,
+              [pet.happiness, pet.fullness, pet.energy, pet.cleanliness, pet.bond]
+                .allSatisfy({ $0.isFinite && (0...100).contains($0) }) else { return nil }
+        return pet
+    }
     static func load(from url: URL) -> (pet: Pet, recovered: Bool, unreadable: Bool) {
         let fm = FileManager.default
         for candidate in [url, backup(url)] {
-            if let data = try? Data(contentsOf: candidate),
-               let pet = try? JSONDecoder().decode(Pet.self, from: data),
-               pet.level > 0, pet.level <= 1_000_000, pet.xp >= 0, pet.xp < pet.neededXP,
-               [pet.happiness, pet.fullness, pet.energy, pet.cleanliness, pet.bond].allSatisfy({ $0.isFinite && (0...100).contains($0) }) {
+            if let data = try? Data(contentsOf: candidate), let pet = validatedPet(in: data) {
                 return (pet, candidate != url, false)
             }
         }
@@ -127,8 +421,7 @@ enum PetPersistence {
     static func save(_ pet: Pet, to url: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let previous = try? Data(contentsOf: url),
-           (try? JSONDecoder().decode(Pet.self, from: previous)) != nil {
+        if let previous = try? Data(contentsOf: url), validatedPet(in: previous) != nil {
             try previous.write(to: backup(url), options: .atomic)
         }
         try JSONEncoder().encode(pet).write(to: url, options: .atomic)

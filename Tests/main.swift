@@ -2,8 +2,8 @@ import Foundation
 var p = Pet()
 let t = p.updated
 p.advance(to:t.addingTimeInterval(3600))
-assert(abs(p.happiness - 44) < 0.001)
-assert(abs(p.fullness - 41.2) < 0.001)
+assert(abs(p.happiness - 76) < 0.001)
+assert(abs(p.fullness - 65.2) < 0.001)
 p = Pet()
 _ = p.care(.feed,snack:Snack.all[0])
 assert(p.fullness > 84 && p.counts["Feed"] == 1)
@@ -32,6 +32,24 @@ p.visit()
 assert(p.streak == streak+1)
 p.visit()
 assert(p.streak == streak+1)
+// Three days away are no harsher than the bounded idle window.
+var away = Pet()
+let originalAway = away
+let awayAt = away.updated
+var sixHours = away
+sixHours.advance(to: awayAt.addingTimeInterval(6 * 3600))
+away.advance(to: awayAt.addingTimeInterval(72 * 3600))
+assert(away.happiness == sixHours.happiness && away.fullness == sixHours.fullness)
+assert(away.energy == sixHours.energy && away.cleanliness == sixHours.cleanliness)
+assert(away.bond == originalAway.bond && away.level == originalAway.level && away.xp == originalAway.xp)
+assert(away.happiness >= 40 && away.fullness >= 35 && away.energy >= 30 && away.cleanliness >= 45)
+assert(away.updated == awayAt.addingTimeInterval(72 * 3600))
+let afterAbsence = away
+away.advance(to: awayAt)
+assert(away.happiness == afterAbsence.happiness && away.updated == afterAbsence.updated)
+away.energy = 12
+away.advance(to: away.updated.addingTimeInterval(3600))
+assert(away.energy == 12) // A floor does not grant free energy to an already tired pal.
 print("All model smoke tests passed.")
 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 let saveURL = folder.appendingPathComponent("pet.json")
@@ -51,3 +69,105 @@ try PetPersistence.reset(at: saveURL)
 assert(!FileManager.default.fileExists(atPath: saveURL.path))
 assert(!FileManager.default.fileExists(atPath: PetPersistence.backup(saveURL).path))
 print("Save recovery and reset tests passed.")
+
+
+// Literal pre-v2 payload: local dates were encoded as seconds from the Apple reference date.
+let legacy = Data("""
+{
+  "name": "Old Rocky", "happiness": 84, "fullness": 76, "energy": 66,
+  "cleanliness": 95, "bond": 62, "xp": 11, "level": 7, "streak": 4,
+  "wins": 5, "games": 13, "sleeping": false, "skin": "Rose Quartz",
+  "accessory": "Top Hat", "scene": "Beach", "created": 814000000, "updated": 815000000,
+  "lastVisit": 815000000, "counts": {"Feed": 23, "Walk": 9},
+  "journal": [{"id":"8B4B3EAE-C721-4E80-8AC0-B772237887B2","date":815000000,"text":"Won a game!"}]
+}
+""".utf8)
+var migrated = try JSONDecoder().decode(Pet.self, from: legacy)
+assert(migrated.expeditions == nil && migrated.name == "Old Rocky")
+assert(migrated.level == 7 && migrated.xp == 11 && migrated.bond == 62)
+assert(migrated.counts["Feed"] == 23 && migrated.journal.first?.text == "Won a game!")
+assert(migrated.skin == "Rose Quartz" && migrated.scene == "Beach" && migrated.wins == 5)
+
+// A newly returning player can start even if their pal is asleep or tired.
+migrated.sleeping = true
+migrated.energy = 0
+assert(migrated.startExpedition(.creek))
+let initialRun = migrated.expeditions!.active!
+assert(initialRun.supplies == 6 && initialRun.stopIndex == 0)
+assert(!migrated.startExpedition(.bluff))
+assert(!migrated.takeExpeditionChoice("mistake", runID: initialRun.id, stopIndex: 0))
+assert(!migrated.takeExpeditionChoice("bridge", runID: UUID(), stopIndex: 0))
+assert(migrated.takeExpeditionChoice("bridge", runID: initialRun.id, stopIndex: 0))
+assert(!migrated.takeExpeditionChoice("bridge", runID: initialRun.id, stopIndex: 0))
+assert(migrated.expeditions!.active!.supplies == 4)
+assert(migrated.expeditions!.active!.carried == [.riverGlass])
+assert(migrated.expeditions!.finds.isEmpty)
+
+// Quit and reopen in the middle of an expedition without losing the route or finds.
+try PetPersistence.save(migrated, to: saveURL)
+migrated = PetPersistence.load(from: saveURL).pet
+assert(migrated.expeditions!.active!.id == initialRun.id)
+assert(migrated.expeditions!.active!.stopIndex == 1)
+assert(migrated.expeditions!.active!.carried == [.riverGlass])
+assert(migrated.takeExpeditionChoice("reeds", runID: initialRun.id, stopIndex: 1))
+assert(!migrated.takeExpeditionChoice("slate", runID: initialRun.id, stopIndex: 2))
+assert(migrated.expeditions!.active!.supplies == 2)
+assert(migrated.takeExpeditionChoice("rest", runID: initialRun.id, stopIndex: 2))
+assert(migrated.takeExpeditionChoice("bend", runID: initialRun.id, stopIndex: 3))
+assert(migrated.expeditions!.active == nil)
+assert(migrated.expeditions!.finds == [.riverGlass, .willowSeed, .moonStone])
+assert(migrated.lastExpeditionFind == .moonStone)
+assert(migrated.expeditions!.finishedTrails == [.creek])
+assert(migrated.expeditions!.report!.completed && migrated.expeditions!.report!.xp == 22)
+assert(!migrated.returnFromExpedition(runID: initialRun.id))
+assert(migrated.xp == 33 && migrated.games == 13 && migrated.wins == 5)
+
+assert(migrated.startExpedition(.creek))
+let revisitID = migrated.expeditions!.active!.id
+assert(migrated.takeExpeditionChoice("bridge", runID: revisitID, stopIndex: 0))
+assert(migrated.returnFromExpedition(runID: revisitID))
+assert(migrated.expeditions!.report!.newFinds.isEmpty && migrated.expeditions!.report!.xp == 0)
+assert(migrated.lastExpeditionFind == .moonStone)
+assert(migrated.xp == 33)
+assert(migrated.startExpedition(.bluff))
+let bluffID = migrated.expeditions!.active!.id
+assert(migrated.takeExpeditionChoice("mica", runID: bluffID, stopIndex: 0))
+assert(migrated.returnFromExpedition(runID: bluffID))
+assert(migrated.expeditions!.report!.newFinds == [.sunFlake])
+assert(!migrated.expeditions!.report!.completed && migrated.expeditions!.report!.xp == 4)
+assert(!migrated.expeditions!.finishedTrails.contains(.bluff))
+assert(migrated.trophies.contains("First field find"))
+try PetPersistence.save(migrated, to: saveURL)
+assert(PetPersistence.load(from: saveURL).pet.expeditions!.finds == migrated.expeditions!.finds)
+assert(PetPersistence.load(from: saveURL).pet.lastExpeditionFind == .sunFlake)
+
+func visitPaths(_ trail: ExpeditionTrail, stopIndex: Int, supplies: Int, found: inout Set<ExpeditionFind>) {
+    guard stopIndex < trail.stops.count else { return }
+    let choices = trail.stops[stopIndex].choices.filter { supplies + $0.supplyChange >= 0 }
+    assert(!choices.isEmpty, "No legal path at \(trail.rawValue) stop \(stopIndex)")
+    for choice in choices {
+        if let find = choice.find { found.insert(find) }
+        visitPaths(trail, stopIndex: stopIndex + 1,
+                   supplies: min(ExpeditionRun.maxSupplies, supplies + choice.supplyChange), found: &found)
+    }
+}
+var reachable: Set<ExpeditionFind> = []
+for trail in ExpeditionTrail.allCases {
+    assert(Set(trail.stops.flatMap(\.choices).map(\.id)).count == trail.stops.count * 2)
+    visitPaths(trail, stopIndex: 0, supplies: ExpeditionRun.startingSupplies, found: &reachable)
+}
+assert(reachable == Set(ExpeditionFind.allCases))
+
+// A bad route payload recovers from the good backup. Saving the recovery must
+// not promote the invalid primary into the backup slot.
+try PetPersistence.save(migrated, to: saveURL)
+var badRoute = migrated
+assert(badRoute.startExpedition(.cove))
+badRoute.expeditions!.active!.stopIndex = -1
+try JSONEncoder().encode(badRoute).write(to: saveURL)
+let recoveredExpedition = PetPersistence.load(from: saveURL)
+assert(recoveredExpedition.recovered && recoveredExpedition.pet.expeditions!.finds == migrated.expeditions!.finds)
+try PetPersistence.save(recoveredExpedition.pet, to: saveURL)
+try Data("bad again".utf8).write(to: saveURL)
+assert(PetPersistence.load(from: saveURL).recovered)
+print("Expedition choices, collection, legacy migration, and recovery tests passed.")
