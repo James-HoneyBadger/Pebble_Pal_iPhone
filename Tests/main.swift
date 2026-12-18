@@ -197,3 +197,19 @@ assert((5.3...5.4).contains(careTuneSeconds))
 assert(audioLoop.count > ToneBank.rate * 2 * 14 && audioLoop.count < ToneBank.rate * 2 * 15)
 assert(ToneBank.fieldNotesLoop() == audioLoop)
 print("Original sound and music PCM tests passed.")
+
+#if DEBUG
+var real = Pet()
+real.name = "One and only"
+real.level = 2
+real.energy = 41
+let untouched = try JSONEncoder().encode(real)
+var freePlay = real.unlockedPlayCopy(now: t)
+assert(freePlay.name == real.name && freePlay.level >= 25 && freePlay.energy == 100)
+assert(freePlay.expeditions?.finds == Set(ExpeditionFind.allCases))
+freePlay.name = "Only for the visit"
+let restored = try JSONDecoder().decode(Pet.self, from: untouched)
+assert(restored.name == real.name)
+assert(real.level == 2 && real.energy == 41 && real.expeditions == nil)
+print("QA-only session creates a fully unlocked copy without mutating the original.")
+#endif

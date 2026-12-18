@@ -38,6 +38,9 @@ final class PebblePalUITests: XCTestCase {
         app.launch()
         let message = app.staticTexts["petMessage"]
         XCTAssertTrue(message.waitForExistence(timeout: 15))
+        app.buttons["homeHelp"].tap()
+        XCTAssertTrue(app.navigationBars["How to play"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
         let pet = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pet ")).firstMatch
         XCTAssertTrue(pet.exists)
         pet.tap()
@@ -50,6 +53,9 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(sleep.label.contains("Sleep"))
         app.tabBars.buttons["Style"].tap()
         XCTAssertTrue(app.navigationBars["Style"].exists)
+        let hat = app.buttons["styleOption-Top Hat"]
+        tapVisible(hat, in: app)
+        XCTAssertEqual(hat.value as? String, "Selected")
         app.tabBars.buttons["Journal"].tap()
         XCTAssertTrue(app.navigationBars["Journal"].exists)
         app.tabBars.buttons["Play"].tap()
@@ -97,6 +103,13 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Expeditions"].waitForExistence(timeout: 6))
         let choice = app.buttons["expeditionChoice-bridge"]
         XCTAssertTrue(choice.isHittable, "The first trail choice should be visible without scrolling")
+        let hint = app.buttons["expeditionHintButton"]
+        XCTAssertTrue(hint.exists)
+        hint.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["expeditionHintText"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["expeditionProgress"].label.contains("Stop 1"))
+        hint.tap()
+        XCTAssertFalse(app.descendants(matching: .any)["expeditionHintText"].firstMatch.exists)
         choice.tap()
         XCTAssertTrue(app.staticTexts["expeditionProgress"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["expeditionProgress"].label.contains("Stop 2"))
@@ -130,6 +143,33 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(keepsake.waitForExistence(timeout: 6))
         capture(app, named: "Pebble Pal 2 — Home with a keepsake")
     }
+
+#if DEBUG
+    func testUnlockedVisitIsNotSaved() {
+        let app = XCUIApplication()
+        app.launch()
+        let normal = app.buttons["petRock"].firstMatch
+        XCTAssertTrue(normal.waitForExistence(timeout: 8))
+        let originalLabel = normal.label
+        let hidden = app.staticTexts["fieldNotesTitle"].firstMatch
+        XCTAssertTrue(hidden.exists)
+        hidden.press(forDuration: 3.5)
+        let message = app.staticTexts["petMessage"]
+        XCTAssertTrue(message.label.contains("Everything is unlocked"))
+        app.tabBars.buttons["Style"].tap()
+        let crystal = app.buttons["styleOption-Crystal"]
+        tapVisible(crystal, in: app)
+        XCTAssertEqual(crystal.value as? String, "Selected")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(normal.waitForExistence(timeout: 10))
+        XCTAssertEqual(normal.label, originalLabel)
+        XCTAssertFalse(message.label.contains("Everything is unlocked"))
+        app.tabBars.buttons["Style"].tap()
+        for _ in 0..<4 where !crystal.isHittable { app.swipeUp() }
+        XCTAssertNotEqual(crystal.value as? String, "Selected")
+    }
+#endif
 
     private func openExpeditions(in app: XCUIApplication) {
         app.tabBars.buttons["Play"].tap()

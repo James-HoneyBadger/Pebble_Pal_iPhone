@@ -4,6 +4,7 @@ struct ExpeditionView: View {
     @EnvironmentObject private var store: PetStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingCabinet = false
+    @State private var shownHint: String?
     private var progress: ExpeditionProgress { store.pet.expeditions ?? ExpeditionProgress() }
 
     var body: some View {
@@ -24,6 +25,19 @@ struct ExpeditionView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Expeditions")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let run = progress.active, run.nextStop != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        let key = hintKey(run)
+                        shownHint = shownHint == key ? nil : key
+                    } label: {
+                        Label(shownHint == hintKey(run) ? "Hide hint" : "Hint", systemImage: "lightbulb")
+                    }
+                    .accessibilityIdentifier("expeditionHintButton")
+                }
+            }
+        }
         .sheet(isPresented: $showingCabinet) { cabinet }
     }
 
@@ -118,6 +132,15 @@ struct ExpeditionView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if shownHint == hintKey(run) {
+                Label(trailHint(run, stop), systemImage: "lightbulb.fill")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(tint(run.trail).opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
+                    .accessibilityIdentifier("expeditionHintText")
+            }
             ForEach(stop.choices) { choice in
                 choiceButton(choice, run: run)
             }
@@ -142,6 +165,34 @@ struct ExpeditionView: View {
             .accessibilityIdentifier("expeditionReturn")
             .accessibilityHint("End this trip and keep collected finds")
         }
+    }
+
+    private func hintKey(_ run: ExpeditionRun) -> String {
+        "\(run.id.uuidString)-\(run.stopIndex)"
+    }
+
+    private func trailHint(_ run: ExpeditionRun, _ stop: ExpeditionStop) -> String {
+        let finds = stop.choices.filter { $0.find != nil }
+        let newFinds = finds.filter { choice in
+            guard let specimen = choice.find else { return false }
+            return !progress.finds.contains(specimen) && !run.carried.contains(specimen)
+        }
+        if !newFinds.isEmpty && !newFinds.contains(where: { run.canTake($0) }) {
+            if stop.choices.contains(where: { $0.supplyChange > 0 }) {
+                return "You’re short on supplies for the detour. Refill your pack here and look for a find farther along."
+            }
+            return "You’re short on supplies for the detour. Take the free route; you can try this spot on another outing."
+        }
+        if !finds.isEmpty && newFinds.isEmpty {
+            return "You already have this kind of find. Saving your supplies may help at another stop."
+        }
+        if !newFinds.isEmpty && run.stopIndex == run.trail.stops.count - 1 {
+            return "This is the last stop. Any supplies left in your pack are yours to spend here."
+        }
+        if finds.isEmpty {
+            return "There’s no specimen at this stop. Take the free path or restock if the trail offers it."
+        }
+        return "Spend supplies to look for a keepsake, or take the free path and save them. Either choice moves you forward."
     }
 
     private func choiceButton(_ choice: ExpeditionChoice, run: ExpeditionRun) -> some View {

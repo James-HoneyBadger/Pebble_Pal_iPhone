@@ -14,6 +14,9 @@ struct PalReaction: Equatable {
     @Published var recoveredSave = false
     @Published private(set) var reaction: PalReaction?
     private var reactionSequence = 0
+#if DEBUG
+    private var savedPlaySession: (pet: Pet, message: String)?
+#endif
     private var unreadableSave = false
     @AppStorage("soundEnabled") private(set) var sound = true
     @AppStorage("musicEnabled") private(set) var music = false
@@ -29,6 +32,12 @@ struct PalReaction: Equatable {
         pet.visit(); save()
     }
     func save() {
+#if DEBUG
+        if savedPlaySession != nil {
+            pet.refillPlayMeters()
+            return
+        }
+#endif
         guard !unreadableSave else { return }
         do {
             try PetPersistence.save(pet, to: url)
@@ -77,7 +86,26 @@ struct PalReaction: Equatable {
     }
     func tick() { pet.advance(); save() }
     func visit() { pet.visit(); save() }
+#if DEBUG
+    func toggleUnlockedVisit() {
+        if let original = savedPlaySession {
+            pet = original.pet
+            message = original.message
+            savedPlaySession = nil
+            return
+        }
+        savedPlaySession = (pet, message)
+        pet = pet.unlockedPlayCopy()
+        message = "A little magic. Everything is unlocked for this visit."
+    }
+#endif
     func reset() {
+#if DEBUG
+        if savedPlaySession != nil {
+            toggleUnlockedVisit()
+            return
+        }
+#endif
         do {
             try PetPersistence.reset(at: url)
             pet = Pet(); message = "Hello, friend!"
@@ -376,10 +404,10 @@ struct RockView: View {
                 }
             }.offset(y: 20)
 
-            if pet.accessory != "None" {
-                Text(["Top Hat": "🎩", "Bow": "🎀", "Crown": "👑", "Shades": "🕶️"][pet.accessory] ?? "🌸")
-                    .font(.system(size: pet.accessory == "Shades" ? 41 : 33))
-                    .offset(x: pet.accessory == "Shades" ? 0 : 12, y: pet.accessory == "Shades" ? -6 : -58)
+            if let accessory = PalAccessoryStyle(rawValue: pet.accessory) {
+                PalAccessoryArtwork(style: accessory)
+                    .frame(width: accessory.width, height: accessory.height)
+                    .offset(x: accessory.x, y: accessory.y)
             }
         }
         .frame(height: 154)
@@ -664,6 +692,7 @@ struct HomeView: View {
     @State private var reset = false
     @State private var showVitals = false
     @State private var showExpeditions = false
+    @State private var showHelp = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var p: Pet { store.pet }
     var body: some View {
@@ -671,8 +700,18 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("FIELD NOTES").font(.caption.weight(.semibold)).tracking(2)
-                            .foregroundStyle(.secondary).accessibilityHidden(true)
+                        HStack {
+                            fieldNotesLabel
+                            Spacer(minLength: 8)
+                            Button { showHelp = true } label: {
+                                Label("How to play", systemImage: "questionmark.circle")
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(FieldGuide.moss)
+                            .accessibilityIdentifier("homeHelp")
+                        }
                         Text(p.name).font(.system(.largeTitle, design: .serif, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
                         Text("Level \(p.level) · \(p.age) days together")
@@ -774,6 +813,7 @@ struct HomeView: View {
                 .confirmationDialog("Start over? This erases your pet's progress.",isPresented:$reset,titleVisibility:.visible) {
                     Button("Reset pet",role:.destructive) { store.reset() }
                 }
+                .sheet(isPresented: $showHelp) { howToPlay }
                 .sheet(isPresented:$snacks) {
                     NavigationStack {
                         List(Snack.all) { snack in
@@ -791,6 +831,54 @@ struct HomeView: View {
             ? [GridItem(.flexible())]
             : [GridItem(.adaptive(minimum: 105), spacing: 9)]
     }
+    @ViewBuilder private var fieldNotesLabel: some View {
+        let label = Text("FIELD NOTES").font(.caption.weight(.semibold)).tracking(2)
+            .foregroundStyle(.secondary)
+#if DEBUG
+        label.accessibilityIdentifier("fieldNotesTitle")
+            .contentShape(Rectangle())
+            .simultaneousGesture(LongPressGesture(minimumDuration: 3.2).onEnded { _ in
+                store.toggleUnlockedVisit()
+            })
+#else
+        label.accessibilityHidden(true)
+#endif
+    }
+
+    private var howToPlay: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 23) {
+                    helpStep("1. Say hello", "hand.tap",
+                             "Tap your pal, offer a snack, or try Polish. Care in any order, whenever you feel like it.")
+                    helpStep("2. Bring something home", "leaf.fill",
+                             "Start your first outing from Home. Spend supplies on a detour or keep them for later. Use Hint if you’re unsure. There’s no timer.")
+                    helpStep("3. Make it yours", "shippingbox",
+                             "Finish or head home to put your finds in the field cabinet. Your newest keepsake appears beside your pal. Try a different path next time.")
+                    helpStep("Stay a little longer", "heart.fill",
+                             "Play has quick games. Style changes how your pal and its home look. Journal keeps your memories. It’s fine to take a break.")
+                }
+                .padding(22)
+                .frame(maxWidth: 580, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .navigationTitle("How to play")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { showHelp = false } }
+            }
+        }
+    }
+
+    private func helpStep(_ title: String, _ symbol: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: symbol)
+                .font(.system(.title3, design: .serif, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(detail).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var careSuggestion: String {
         if p.sleeping { return "Your pal is napping. Let it rest, or tap Wake." }
         if p.energy < 25 { return "A little low on energy. Try a nap." }
@@ -997,8 +1085,23 @@ struct CustomizeView: View {
         Section(title) {
             ForEach(items,id:\.0) { item in
                 Button { choose(item.0); store.save() } label: {
-                    HStack { Text(item.0); Spacer(); if item.0 == current { Image(systemName:"checkmark") } else if store.pet.level < item.1 { Label("Level \(item.1)",systemImage:"lock").foregroundStyle(.secondary) } }
-                }.disabled(store.pet.level < item.1)
+                    HStack(spacing: 12) {
+                        if title == "Accessories", let style = PalAccessoryStyle(rawValue: item.0) {
+                            PalAccessoryArtwork(style: style)
+                                .frame(width: 52, height: 25)
+                                .padding(.vertical, 5)
+                        }
+                        Text(item.0)
+                        Spacer()
+                        if item.0 == current { Image(systemName: "checkmark") }
+                        else if store.pet.level < item.1 {
+                            Label("Level \(item.1)", systemImage: "lock").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(store.pet.level < item.1)
+                .accessibilityIdentifier("styleOption-\(item.0)")
+                .accessibilityValue(item.0 == current ? "Selected" : store.pet.level < item.1 ? "Unlocks at level \(item.1)" : "")
             }
         }
     }
@@ -1028,5 +1131,114 @@ struct JournalView: View {
                 }
             }.navigationTitle("Journal")
         }
+    }
+}
+
+/// Original fitted ornaments, stored by the same names as v1.
+private enum PalAccessoryStyle: String {
+    case topHat = "Top Hat", bow = "Bow", crown = "Crown", shades = "Shades", flower = "Flower"
+
+    var x: CGFloat {
+        switch self { case .bow: 38; case .flower: 57; default: 0 }
+    }
+    var y: CGFloat {
+        switch self { case .topHat: -62; case .crown: -60; case .bow: -45; case .shades: -4; case .flower: -41 }
+    }
+    var width: CGFloat {
+        switch self { case .topHat: 85; case .crown: 78; case .bow: 53; case .shades: 99; case .flower: 46 }
+    }
+    var height: CGFloat {
+        switch self { case .topHat: 49; case .crown: 41; case .bow: 32; case .shades: 33; case .flower: 42 }
+    }
+}
+
+private struct PalAccessoryArtwork: View {
+    let style: PalAccessoryStyle
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width / 100, h = size.height / 50
+            func ink(_ r: Double, _ g: Double, _ b: Double) -> Color { .init(red: r, green: g, blue: b) }
+            func point(_ x: Double, _ y: Double) -> CGPoint { .init(x: x * w, y: y * h) }
+            func rect(_ x: Double, _ y: Double, _ dx: Double, _ dy: Double) -> CGRect {
+                .init(x: x * w, y: y * h, width: dx * w, height: dy * h)
+            }
+            func dot(_ x: Double, _ y: Double, _ dx: Double, _ dy: Double, _ color: Color) {
+                ctx.fill(Path(ellipseIn: rect(x, y, dx, dy)), with: .color(color))
+            }
+            func poly(_ p: [(Double, Double)], _ color: Color, edge: Color? = nil) {
+                var path = Path()
+                path.addLines(p.map { point($0.0, $0.1) })
+                path.closeSubpath()
+                ctx.fill(path, with: .color(color))
+                if let edge {
+                    ctx.stroke(path, with: .color(edge), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+                }
+            }
+            func line(_ p: [(Double, Double)], _ color: Color, _ width: CGFloat = 1.3) {
+                var path = Path()
+                path.addLines(p.map { point($0.0, $0.1) })
+                ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            }
+
+            switch style {
+            case .topHat:
+                let navy = ink(0.19, 0.26, 0.30)
+                let outline = ink(0.10, 0.15, 0.17)
+                let brim = Path(roundedRect: rect(7, 38, 86, 9), cornerRadius: 4)
+                ctx.fill(brim, with: .color(outline))
+                poly([(23, 39), (18, 8), (82, 8), (77, 39)], navy, edge: outline)
+                poly([(24, 28), (78, 28), (77, 39), (23, 39)], ink(0.46, 0.24, 0.25))
+                dot(18, 4, 64, 9, ink(0.26, 0.34, 0.36))
+                line([(23, 10), (27, 26)], .white.opacity(0.32))
+                ctx.fill(Path(roundedRect: rect(67, 30, 11, 8), cornerRadius: 2), with: .color(ink(0.89, 0.74, 0.4)))
+                ctx.fill(Path(roundedRect: rect(69, 32, 7, 4), cornerRadius: 1), with: .color(ink(0.46, 0.24, 0.25)))
+                line([(13, 41), (86, 41)], .white.opacity(0.18))
+            case .crown:
+                let gold = ink(0.94, 0.71, 0.30), edge = ink(0.48, 0.33, 0.14)
+                poly([(14, 42), (9, 12), (30, 24), (49, 7), (70, 24), (91, 12), (85, 42)],
+                     gold, edge: edge)
+                poly([(15, 40), (84, 40), (83, 47), (17, 47)], ink(0.65, 0.43, 0.20))
+                for (x, y) in [(9.0, 12.0), (49, 7), (91, 12)] {
+                    dot(x - 4, y - 4, 8, 8, ink(1.0, 0.86, 0.50))
+                }
+                poly([(50, 22), (57, 29), (50, 37), (43, 29)], ink(0.24, 0.55, 0.51))
+                line([(49, 25), (46, 29), (49, 33)], .white.opacity(0.54), 1)
+                dot(28, 29, 5, 6, ink(0.59, 0.24, 0.28))
+                dot(67, 29, 5, 6, ink(0.59, 0.24, 0.28))
+            case .bow:
+                let scarlet = ink(0.69, 0.34, 0.39), lineInk = ink(0.41, 0.19, 0.22)
+                poly([(49, 22), (8, 9), (5, 36), (35, 34), (48, 27),
+                      (63, 35), (95, 38), (91, 8), (52, 21)], scarlet, edge: lineInk)
+                poly([(44, 27), (26, 44), (45, 40), (49, 30), (55, 30), (66, 44),
+                      (72, 41), (56, 24)], ink(0.70, 0.38, 0.43), edge: lineInk)
+                line([(15, 14), (37, 22), (19, 28)], .white.opacity(0.34))
+                line([(86, 15), (63, 23), (82, 30)], .white.opacity(0.34))
+                dot(40, 18, 21, 15, ink(0.84, 0.48, 0.53))
+            case .shades:
+                let dark = ink(0.10, 0.17, 0.20)
+                line([(1, 17), (13, 18), (48, 22), (52, 22), (90, 18), (99, 17)], dark, 2.5)
+                for x in [5.0, 54.0] {
+                    let rim = Path(roundedRect: rect(x, 10, 41, 33), cornerRadius: 6)
+                    ctx.fill(rim, with: .color(dark))
+                    let lens = Path(roundedRect: rect(x + 4, 14, 33, 24), cornerRadius: 5)
+                    ctx.fill(lens, with: .linearGradient(Gradient(colors: [ink(0.36, 0.51, 0.55), dark]),
+                                                         startPoint: point(x, 13), endPoint: point(x + 37, 39)))
+                    line([(x + 9, 24), (x + 20, 17)], .white.opacity(0.50), 1.25)
+                }
+            case .flower:
+                line([(60, 42), (54, 31), (51, 24)], ink(0.27, 0.48, 0.31), 2)
+                poly([(56, 35), (79, 25), (73, 38), (59, 40)], ink(0.42, 0.62, 0.37))
+                poly([(57, 35), (30, 36), (42, 43), (60, 40)], ink(0.32, 0.54, 0.33))
+                for i in 0..<6 {
+                    let a = Double(i) * .pi / 3
+                    dot(49 + cos(a) * 18 - 13, 20 + sin(a) * 11 - 8, 26, 16,
+                        i.isMultiple(of: 2) ? ink(0.98, 0.73, 0.73) : ink(0.94, 0.59, 0.64))
+                }
+                dot(39, 14, 20, 12, ink(0.83, 0.58, 0.29))
+                dot(44, 16, 7, 4, ink(1.0, 0.83, 0.49))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

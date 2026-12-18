@@ -433,3 +433,36 @@ enum PetPersistence {
         }
     }
 }
+
+#if DEBUG
+/// An in-memory copy for the optional QA-only play session.
+extension Pet {
+    func unlockedPlayCopy(now: Date = Date()) -> Pet {
+        var copy = self
+        copy.level = max(25, level)
+        copy.xp = 0
+        copy.streak = max(7, streak)
+        copy.wins = max(5, wins)
+        copy.games = max(copy.games, copy.wins)
+        copy.counts["Feed"] = max(10, counts["Feed", default: 0])
+        copy.counts["Polish"] = max(10, counts["Polish", default: 0])
+        var cabinet = ExpeditionProgress()
+        cabinet.finds = Set(ExpeditionFind.allCases)
+        cabinet.finishedTrails = Set(ExpeditionTrail.allCases)
+        cabinet.lastFind = lastExpeditionFind ?? ExpeditionFind.allCases.first
+        copy.expeditions = cabinet
+        copy.sleeping = false
+        copy.refillPlayMeters(now: now)
+        return copy
+    }
+
+    mutating func refillPlayMeters(now: Date = Date()) {
+        happiness = 100
+        fullness = 100
+        cleanliness = 100
+        energy = 100
+        bond = 100
+        updated = now
+    }
+}
+#endif
