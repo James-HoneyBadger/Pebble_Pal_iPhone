@@ -59,12 +59,15 @@ struct PalReaction: Equatable {
             case .walk: .walk
             case .music: .music
             }
-            playCue(cue)
+            playCue(cue, variant: before)
         }
         save()
     }
-    func playCue(_ cue: PebbleAudio.Cue) {
-        if sound { PebbleAudio.shared.play(cue) }
+    func playCue(_ cue: PebbleAudio.Cue, variant: Int = 0) {
+        if sound { PebbleAudio.shared.play(cue, variant: variant) }
+    }
+    func updateHabitatSound() {
+        PebbleAudio.shared.selectHabitat(pet.scene)
     }
     func toggleSounds() {
         objectWillChange.send()
@@ -74,11 +77,13 @@ struct PalReaction: Equatable {
     func toggleMusic() {
         objectWillChange.send()
         music.toggle()
+        updateHabitatSound()
         PebbleAudio.shared.setMusic(music)
     }
     func updateAudio(active: Bool) {
         if active {
             PebbleAudio.shared.resume()
+            updateHabitatSound()
             PebbleAudio.shared.setMusic(music)
         } else {
             PebbleAudio.shared.suspend()
@@ -92,6 +97,7 @@ struct PalReaction: Equatable {
             pet = original.pet
             message = original.message
             savedPlaySession = nil
+            updateHabitatSound()
             return
         }
         savedPlaySession = (pet, message)
@@ -109,6 +115,7 @@ struct PalReaction: Equatable {
         do {
             try PetPersistence.reset(at: url)
             pet = Pet(); message = "Hello, friend!"
+            updateHabitatSound()
             storageError = false; unreadableSave = false; recoveredSave = false; save()
         } catch { storageError = true }
     }
@@ -249,7 +256,7 @@ private struct HabitatIllustration: View {
                 }
                 for (i, color) in habitat.terrain.enumerated() {
                     let y = h * (0.56 + CGFloat(i) * 0.106)
-                    let amplitude: CGFloat = habitat == .beach ? 11 : (i == 0 ? 33 : 18)
+                    let amplitude: CGFloat = h * (habitat == .beach ? 0.046 : (i == 0 ? 0.135 : 0.075))
                     var ridge = Path()
                     ridge.move(to: CGPoint(x: 0, y: y))
                     ridge.addCurve(to: CGPoint(x: w, y: y + CGFloat(i * 4)),
@@ -258,7 +265,9 @@ private struct HabitatIllustration: View {
                     ridge.addLine(to: CGPoint(x: w, y: h))
                     ridge.addLine(to: CGPoint(x: 0, y: h))
                     ridge.closeSubpath()
-                    context.fill(ridge, with: .color(color))
+                    context.fill(ridge, with: .linearGradient(Gradient(colors: [color, color.opacity(0.69)]),
+                                                               startPoint: CGPoint(x: w * 0.43, y: y),
+                                                               endPoint: CGPoint(x: w * 0.50, y: h)))
                 }
                 for i in 0..<28 {
                     let x = CGFloat((i * 71 + 13) % 293) / 293 * w
@@ -280,6 +289,8 @@ private struct HabitatIllustration: View {
                     }
                 }
             }
+            RadialGradient(colors: [.clear, .black.opacity(0.13)],
+                           center: UnitPoint(x: 0.5, y: 0.60), startRadius: 59, endRadius: 275)
         }.accessibilityHidden(true)
     }
 }
@@ -288,300 +299,343 @@ struct RockView: View {
     let pet: Pet
     var animated = false
     var reaction: PalReaction? = nil
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
-    @State private var blinking = false
-    @State private var pose = RockPose.rest
-    @State private var effect: Care?
-    @State private var spread = false
-    @State private var chewing = false
-    @State private var breathing = false
+    @State private var visible = false
+    @State private var inViewport = true
+    @State private var idleSince = Date()
+    @State private var motion: PortraitMotion?
+    @State private var sleepChange: PortraitSleepChange?
 
-    private var moves: Bool { animated && !reduceMotion && phase == .active }
-    private var blinks: Bool { moves && !pet.sleeping }
+    private var moves: Bool { animated && visible && inViewport && !reduceMotion && phase == .active }
 
-    private var shade: Color {
-        switch pet.skin {
-        case "Marble": .init(red: 0.75, green: 0.74, blue: 0.65)
-        case "Obsidian": .init(red: 0.37, green: 0.42, blue: 0.48)
-        case "Jade": .init(red: 0.35, green: 0.65, blue: 0.49)
-        case "Rose Quartz": .init(red: 0.85, green: 0.51, blue: 0.60)
-        case "Gold": .init(red: 0.86, green: 0.60, blue: 0.25)
-        case "Crystal": .init(red: 0.44, green: 0.68, blue: 0.79)
-        default: .init(red: 0.55, green: 0.54, blue: 0.49)
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = min(1.1, max(0.72, min(proxy.size.width / 200, proxy.size.height / 160)))
+            if moves {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { frame in
+                    portrait(at: frame.date, moving: true)
+                        .scaleEffect(scale)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                portrait(at: idleSince, moving: false)
+                    .scaleEffect(scale)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+        .frame(height: 161)
+        .onAppear {
+            idleSince = Date()
+            visible = true
+        }
+        .onDisappear {
+            visible = false
+            motion = nil
+            sleepChange = nil
+        }
+        .onGeometryChange(for: Bool.self) { geometry in
+            guard let viewport = geometry.bounds(of: .scrollView), viewport.height > 0 else { return true }
+            let card = geometry.frame(in: .scrollView)
+            return CGRect(origin: .zero, size: viewport.size).intersection(card).height >= 35
+        } action: { inViewport = $0 }
+        .onChange(of: moves) { _, active in
+            if active { idleSince = Date() }
+            else { motion = nil; sleepChange = nil }
+        }
+        .onChange(of: reaction?.sequence) { _, _ in
+            guard moves, let reaction, !pet.sleeping || reaction.care == .sleep || reaction.care == .pet else { return }
+            let now = Date()
+            // A second tap begins at the pose already being drawn, not at rest.
+            motion = PortraitMotion(care: reaction.care, sleeping: pet.sleeping,
+                                    start: now, from: motion?.sample(at: now) ?? .rest)
+        }
+        .onChange(of: pet.sleeping) { old, value in
+            guard moves else { return }
+            let now = Date()
+            sleepChange = PortraitSleepChange(start: now, from: sleepChange?.sample(at: now) ?? (old ? 1 : 0),
+                                             to: value ? 1 : 0)
+        }
+        .accessibilityHidden(true)
     }
 
-    private var smile: CGFloat {
-        pet.sleeping ? 1.5 : pet.happiness >= 65 ? 9 : pet.happiness >= 30 ? 0 : -6
+    private func portrait(at date: Date, moving: Bool) -> some View {
+        let asleep = moving ? (sleepChange?.sample(at: date) ?? (pet.sleeping ? 1.0 : 0.0))
+                            : (pet.sleeping ? 1.0 : 0.0)
+        let seconds = max(0, date.timeIntervalSince(idleSince))
+        let breath = moving ? (0.5 - 0.5 * cos(seconds * 1.55)) * 0.014 : 0
+        let blinkPhase = seconds.truncatingRemainder(dividingBy: 5.15)
+        let blink = moving && blinkPhase > 4.72 && blinkPhase < 4.98
+            ? pow(sin((blinkPhase - 4.72) / 0.26 * .pi), 2) : 0
+        let pose = moving ? (motion?.sample(at: date) ?? .rest) : .rest
+        let openness = max(0, (1 - asleep) * (1 - blink) * pose.eyes)
+        let smile = 1.5 + (7.0 * (pet.happiness / 100) - 4 + pose.smile) * (1 - asleep)
+        let lift = max(0, pose.lift)
+        return ZStack {
+            // Separate contact and soft occlusion shadows stay in the scene's
+            // plane while the rock lifts or rolls.
+            Ellipse()
+                .fill(.black.opacity(0.22 - lift * 0.010))
+                .frame(width: 144 + lift * 2.2, height: 14 + lift * 0.24)
+                .blur(radius: 4 + lift * 0.32)
+                .offset(x: 5 + pose.x * 0.70, y: 49)
+            Ellipse()
+                .fill(.black.opacity(max(0, 0.21 - lift * 0.036)))
+                .frame(width: 104 * pose.wide, height: 6)
+                .blur(radius: 2.2)
+                .offset(x: 4 + pose.x * 0.9, y: 48)
+
+            if pose.dust > 0 {
+                HStack(spacing: 4) {
+                    Ellipse().frame(width: 7, height: 3)
+                    Ellipse().frame(width: 4, height: 2)
+                }
+                .foregroundStyle(.white.opacity(0.65 * pose.dust))
+                .blur(radius: 0.7)
+                .offset(x: pose.x - 56, y: 46 - pose.dust * 2)
+            }
+
+            ZStack {
+                StoneSurface(skin: pet.skin)
+                    .equatable()
+                    .overlay {
+                        if pose.gloss > 0 {
+                            GeometryReader { proxy in
+                                Capsule()
+                                    .fill(LinearGradient(colors: [.clear, .white.opacity(pose.gloss * 0.62), .clear],
+                                                         startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: 43, height: 159)
+                                    .rotationEffect(.degrees(22))
+                                    .offset(x: proxy.size.width * pose.sweep - 20, y: -19)
+                            }
+                            .clipShape(RockShape())
+                        }
+                    }
+                    .frame(width: 176, height: 112)
+                PortraitFace(openness: openness, smile: smile, mouth: pose.mouth,
+                             warmth: 0.34 + pose.warmth, sleepy: asleep)
+                    .frame(width: 114, height: 67)
+                    .offset(y: 4)
+                if let accessory = PalAccessoryStyle(rawValue: pet.accessory) {
+                    PalAccessoryArtwork(style: accessory)
+                        .frame(width: accessory.width, height: accessory.height)
+                        .offset(x: accessory.x, y: accessory.y + 4)
+                }
+            }
+            .frame(width: 180, height: 112)
+            .scaleEffect(x: pose.wide + asleep * 0.018,
+                         y: pose.tall + breath - asleep * 0.022, anchor: .bottom)
+            .rotationEffect(.degrees(pose.lean - asleep * 1.7), anchor: .bottom)
+            .offset(x: pose.x, y: -pose.lift + asleep * 1.5)
+        }
+        .frame(width: 200, height: 160)
+    }
+}
+
+private struct StoneSurface: View, Equatable {
+    let skin: String
+
+    private var pigment: Color {
+        switch skin {
+        case "Marble": .init(red: 0.76, green: 0.73, blue: 0.64)
+        case "Obsidian": .init(red: 0.37, green: 0.42, blue: 0.48)
+        case "Jade": .init(red: 0.38, green: 0.60, blue: 0.47)
+        case "Rose Quartz": .init(red: 0.80, green: 0.52, blue: 0.60)
+        case "Gold": .init(red: 0.80, green: 0.58, blue: 0.28)
+        case "Crystal": .init(red: 0.44, green: 0.65, blue: 0.77)
+        default: .init(red: 0.55, green: 0.52, blue: 0.46)
+        }
     }
 
     var body: some View {
         let shape = RockShape()
-        let edge = Color(red: 0.15, green: 0.14, blue: 0.14)
-        return ZStack {
-            Ellipse().fill(.black.opacity(0.25)).frame(width: 151, height: 17)
-                .blur(radius: 5).offset(x: 7, y: 57)
-            shape.fill(LinearGradient(stops: [
-                .init(color: Color(red: 0.98, green: 0.94, blue: 0.83), location: 0),
-                .init(color: shade, location: 0.57),
-                .init(color: edge, location: 1)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay {
-                Canvas { context, size in
-                    for i in 0..<146 {
-                        let x = CGFloat((i * 53 + 31) % 523) / 523 * size.width
-                        let y = CGFloat((i * 23 + i * i * 7) % 487) / 487 * size.height
-                        let radius = CGFloat(2 + i % 5) / 3
-                        let fleck = CGRect(x: x, y: y, width: radius * (i.isMultiple(of: 4) ? 2.5 : 1.3),
-                                            height: radius)
-                        context.fill(Path(ellipseIn: fleck),
-                                     with: .color(i.isMultiple(of: 2) ? .white.opacity(0.34) : .black.opacity(0.23)))
-                    }
-                    for i in 0..<3 {
-                        let y = size.height * (0.34 + CGFloat(i) * 0.08)
-                        var grain = Path()
-                        grain.move(to: CGPoint(x: size.width * 0.08, y: y))
-                        grain.addQuadCurve(to: CGPoint(x: size.width * 0.83, y: y - 12),
-                                           control: CGPoint(x: size.width * 0.38, y: y + 13))
-                        context.stroke(grain, with: .color(.white.opacity(pet.skin == "Marble" ? 0.28 : 0.12)),
-                                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    }
-                }.clipShape(shape)
-            }
-            .overlay {
-                if moves && effect == .polish {
-                    GeometryReader { proxy in
-                        Capsule()
-                            .fill(LinearGradient(colors: [.clear, .white.opacity(0.66), .clear],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .frame(width: 54, height: proxy.size.height * 1.4)
-                            .rotationEffect(.degrees(25))
-                            .offset(x: spread ? proxy.size.width + 20 : -55, y: -22)
-                    }
-                    .clipShape(shape)
-                    .allowsHitTesting(false)
-                }
-            }
-            .overlay(shape.stroke(.white.opacity(0.33), lineWidth: 1))
-            .frame(width: 180, height: 125)
-
-            HStack(spacing: 32) {
-                ForEach(0..<2) { _ in
-                    if pet.sleeping {
-                        Path { p in
-                            p.move(to: CGPoint(x: 1, y: 3))
-                            p.addQuadCurve(to: CGPoint(x: 19, y: 3), control: CGPoint(x: 10, y: 13))
-                        }.stroke(edge, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            .frame(width: 20, height: 21)
-                    } else {
-                        ZStack(alignment: .topLeading) {
-                            Ellipse().fill(edge).frame(width: 15, height: pet.happiness < 30 ? 15 : 21)
-                            Circle().fill(.white).frame(width: 4, height: 4).offset(x: 3, y: 3)
-                        }
-                        .scaleEffect(x: 1, y: blinks && blinking ? 0.10 : 1, anchor: .center)
-                        .frame(width: 20, height: 21)
-                    }
-                }
-            }.offset(y: -6)
-
-            HStack(spacing: 68) {
-                ForEach(0..<2) { _ in
-                    Ellipse().fill(Color(red: 0.91, green: 0.44, blue: 0.41).opacity(0.60))
-                        .frame(width: 15, height: 7).blur(radius: 1)
-                }
-            }.offset(y: 13)
-
-            Group {
-                if moves && chewing {
-                    Ellipse().fill(edge).frame(width: 11, height: 9)
-                } else {
-                    Path { p in
-                        p.move(to: CGPoint(x: 1, y: 8))
-                        p.addQuadCurve(to: CGPoint(x: 23, y: 8), control: CGPoint(x: 12, y: 8 + smile * 2))
-                    }.stroke(edge, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        .frame(width: 24, height: 24)
-                }
-            }.offset(y: 20)
-
-            if let accessory = PalAccessoryStyle(rawValue: pet.accessory) {
-                PalAccessoryArtwork(style: accessory)
-                    .frame(width: accessory.width, height: accessory.height)
-                    .offset(x: accessory.x, y: accessory.y)
-            }
-        }
-        .frame(height: 154)
-        .scaleEffect(x: moves ? pose.wide : 1,
-                     y: moves ? pose.tall + (breathing && pet.sleeping ? 0.018 : 0) : 1,
-                     anchor: .bottom)
-        .rotationEffect(.degrees(moves ? pose.tilt : 0), anchor: .bottom)
-        .offset(x: moves ? pose.x : 0, y: moves ? pose.y : 0)
+        shape.fill(LinearGradient(stops: [
+            .init(color: Color(red: 0.92, green: 0.86, blue: 0.71), location: 0),
+            .init(color: pigment, location: 0.56),
+            .init(color: Color(red: 0.23, green: 0.22, blue: 0.24), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing))
         .overlay {
-            if moves, let effect {
-                CareFlecks(care: effect, sleeping: pet.sleeping, spread: spread)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: pet.sleeping)
-        .task(id: blinks) {
-            blinking = false
-            guard blinks else { return }
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(4.6))
-                    withAnimation(.easeIn(duration: 0.075)) { blinking = true }
-                    try await Task.sleep(for: .milliseconds(95))
-                    withAnimation(.easeOut(duration: 0.10)) { blinking = false }
-                } catch { return }
-            }
-        }
-        .task(id: moves && pet.sleeping) {
-            breathing = false
-            guard moves && pet.sleeping else { return }
-            while !Task.isCancelled {
-                do {
-                    withAnimation(.easeInOut(duration: 1.65)) { breathing.toggle() }
-                    try await Task.sleep(for: .milliseconds(1650))
-                } catch { return }
-            }
-        }
-        .task(id: reaction?.sequence) {
-            pose = .rest
-            effect = nil
-            spread = false
-            chewing = false
-            guard moves, let reaction, !pet.sleeping || reaction.care == .sleep else { return }
-            effect = reaction.care
-            withAnimation(.easeOut(duration: 0.12)) {
-                pose = RockPose.anticipation(for: reaction.care)
-                chewing = reaction.care == .feed || reaction.care == .talk
-            }
-            do {
-                try await Task.sleep(for: .milliseconds(125))
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.67)) {
-                    pose = RockPose.peak(for: reaction.care, sleeping: pet.sleeping)
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                for i in 0..<98 {
+                    let x = CGFloat((i * 53 + 31) % 523) / 523 * w
+                    let y = CGFloat((i * 23 + i * i * 7) % 487) / 487 * h
+                    let r = CGFloat(2 + i % 5) / 4
+                    let speck = Path(ellipseIn: CGRect(x: x, y: y, width: r * 1.8, height: r))
+                    context.fill(speck, with: .color(i.isMultiple(of: 2) ? .white.opacity(0.28) : .black.opacity(0.18)))
                 }
-                withAnimation(.easeOut(duration: 0.52)) { spread = true }
-                try await Task.sleep(for: .milliseconds(175))
-                if reaction.care == .walk || reaction.care == .music {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        pose = RockPose(x: -5, y: -3, tilt: -5)
-                    }
-                } else {
-                    withAnimation(.easeOut(duration: 0.14)) { chewing = false }
+                for i in 0..<2 {
+                    let y = h * (0.40 + CGFloat(i) * 0.13)
+                    var grain = Path()
+                    grain.move(to: CGPoint(x: w * 0.12, y: y + 7))
+                    grain.addCurve(to: CGPoint(x: w * 0.88, y: y - 12),
+                                   control1: CGPoint(x: w * 0.30, y: y - 9),
+                                   control2: CGPoint(x: w * 0.67, y: y + 11))
+                    context.stroke(grain, with: .color(.white.opacity(skin == "Marble" ? 0.28 : 0.095)),
+                                   style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
                 }
-                try await Task.sleep(for: .milliseconds(180))
-                withAnimation(.spring(response: 0.33, dampingFraction: 0.75)) { pose = .rest }
-                try await Task.sleep(for: .milliseconds(210))
-                withAnimation(.easeOut(duration: 0.15)) { effect = nil }
-            } catch { return }
+            }
+            .clipShape(shape)
         }
-        .accessibilityHidden(true)
+        .overlay(shape.stroke(.white.opacity(0.24), lineWidth: 0.8))
     }
 }
 
-private struct RockPose {
-    var x: CGFloat = 0
-    var y: CGFloat = 0
-    var tilt: Double = 0
-    var wide: CGFloat = 1
-    var tall: CGFloat = 1
+private struct PortraitFace: View {
+    let openness: Double
+    let smile: Double
+    let mouth: Double
+    let warmth: Double
+    let sleepy: Double
 
-    static let rest = RockPose()
-
-    static func anticipation(for care: Care) -> RockPose {
-        switch care {
-        case .pet, .feed: RockPose(y: 3, wide: 1.05, tall: 0.94)
-        case .walk: RockPose(x: -5, tilt: -6)
-        case .polish: RockPose(tilt: -3)
-        case .sleep: RockPose(y: 3, tall: 0.96)
-        case .talk, .music: RockPose(tilt: -4)
-        }
-    }
-
-    static func peak(for care: Care, sleeping: Bool) -> RockPose {
-        switch care {
-        case .pet: RockPose(y: -11, tilt: 3, wide: 0.95, tall: 1.07)
-        case .feed: RockPose(y: -2, tilt: 5, wide: 1.03, tall: 0.98)
-        case .polish: RockPose(tilt: 4)
-        case .sleep: sleeping ? RockPose(y: 3, tall: 0.96) : RockPose(y: -6, tall: 1.06)
-        case .talk: RockPose(y: -2, tilt: 6)
-        case .walk: RockPose(x: 10, y: -7, tilt: 8)
-        case .music: RockPose(x: 4, y: -3, tilt: 6)
+    var body: some View {
+        Canvas { context, size in
+            let ink = Color(red: 0.16, green: 0.14, blue: 0.13)
+            let blush = Color(red: 0.85, green: 0.31, blue: 0.28)
+            let w = size.width, h = size.height
+            func ellipse(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Path {
+                Path(ellipseIn: CGRect(x: x, y: y, width: width, height: height))
+            }
+            for center in [w * 0.30, w * 0.70] {
+                let y = h * 0.40 + sleepy * 2
+                let eyeHeight = 2 + openness * 16
+                let eye = ellipse(center - 5.7, y - eyeHeight / 2, 11.4, eyeHeight)
+                context.fill(eye, with: .color(ink.opacity(min(1, openness * 7))))
+                context.fill(ellipse(center - 3.1, y - eyeHeight * 0.27, 3, 3 * openness),
+                             with: .color(.white.opacity(openness * 0.9)))
+                var closed = Path()
+                closed.move(to: CGPoint(x: center - 7, y: y))
+                closed.addQuadCurve(to: CGPoint(x: center + 7, y: y),
+                                    control: CGPoint(x: center, y: y + 4.7))
+                context.stroke(closed, with: .color(ink.opacity(max(0, 1 - openness * 6))),
+                               style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+            }
+            for center in [w * 0.19, w * 0.81] {
+                context.fill(ellipse(center - 6, h * 0.63 - 3, 12, 6),
+                             with: .color(blush.opacity(warmth * (1 - sleepy * 0.50))))
+            }
+            let y = h * 0.72
+            var mouthLine = Path()
+            mouthLine.move(to: CGPoint(x: w / 2 - 8, y: y))
+            mouthLine.addQuadCurve(to: CGPoint(x: w / 2 + 8, y: y),
+                                   control: CGPoint(x: w / 2, y: y + smile * 1.65))
+            context.stroke(mouthLine, with: .color(ink.opacity(1 - mouth)),
+                           style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+            context.fill(ellipse(w / 2 - 5, y - 2, 10, 3 + mouth * 5), with: .color(ink.opacity(mouth)))
         }
     }
 }
 
-private struct CareFlecks: View {
+private struct PortraitPose {
+    var x = 0.0, lift = 0.0, lean = 0.0, wide = 1.0, tall = 1.0
+    var eyes = 1.0, smile = 0.0, mouth = 0.0, warmth = 0.0
+    var gloss = 0.0, sweep = 0.0, dust = 0.0
+
+    static let rest = Self()
+    func mixing(with to: Self, by t: Double) -> Self {
+        func blend(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+        return Self(x: blend(x, to.x), lift: blend(lift, to.lift), lean: blend(lean, to.lean),
+                    wide: blend(wide, to.wide), tall: blend(tall, to.tall), eyes: blend(eyes, to.eyes),
+                    smile: blend(smile, to.smile), mouth: blend(mouth, to.mouth),
+                    warmth: blend(warmth, to.warmth), gloss: blend(gloss, to.gloss),
+                    sweep: blend(sweep, to.sweep), dust: blend(dust, to.dust))
+    }
+}
+
+private func portraitEase(_ fraction: Double) -> Double {
+    let t = max(0, min(1, fraction))
+    return t * t * (3 - 2 * t)
+}
+
+private struct PortraitSleepChange {
+    let start: Date
+    let from: Double
+    let to: Double
+    func sample(at date: Date) -> Double {
+        from + (to - from) * portraitEase(date.timeIntervalSince(start) / 0.56)
+    }
+}
+
+private struct PortraitMotion {
     let care: Care
     let sleeping: Bool
-    let spread: Bool
-    private var symbol: String {
-        switch care {
-        case .pet: "heart.fill"
-        case .feed: "diamond.fill"
-        case .polish: "sparkle"
-        case .sleep: sleeping ? "zzz" : "sun.max"
-        case .talk: "ellipsis.bubble.fill"
-        case .walk: "circle.fill"
-        case .music: "music.note"
-        }
-    }
-    private var color: Color {
-        switch care {
-        case .pet: Color(red: 0.99, green: 0.56, blue: 0.61)
-        case .feed, .walk: Color(red: 1, green: 0.83, blue: 0.53)
-        case .sleep, .talk: Color(red: 0.86, green: 0.94, blue: 1)
-        case .polish, .music: Color(red: 1, green: 0.98, blue: 0.72)
-        }
-    }
-    var body: some View {
-        ZStack {
-            ForEach(0..<3) { i in
-                let sign: CGFloat = i == 1 ? -1 : 1
-                let low = care == .walk || care == .feed
-                Image(systemName: symbol)
-                    .font(.system(size: CGFloat(i == 0 ? 20 : (i == 1 ? 14 : 11)), weight: .semibold))
-                    .foregroundStyle(color)
-                    .rotationEffect(.degrees(Double(i - 1) * (spread ? 16 : 6)))
-                    .offset(x: sign * CGFloat((spread ? 69 : 48) + i * 4),
-                            y: low ? CGFloat((spread ? 22 : 12) + i * 6)
-                                   : CGFloat((spread ? -51 : -25) - i * 9))
-                    .opacity(spread ? (i == 0 ? 0.96 : 0.74) : 0.35)
+    let start: Date
+    let from: PortraitPose
+
+    func sample(at date: Date) -> PortraitPose {
+        let elapsed = max(0, date.timeIntervalSince(start))
+        guard elapsed < 0.98 else { return .rest }
+        var lastTime = 0.0
+        var last = from
+        for (time, pose) in frames {
+            if elapsed <= time {
+                return last.mixing(with: pose, by: portraitEase((elapsed - lastTime) / (time - lastTime)))
             }
+            lastTime = time
+            last = pose
         }
-        .shadow(color: .black.opacity(0.27), radius: 1, y: 1)
-        .accessibilityHidden(true)
+        return .rest
+    }
+
+    private var frames: [(Double, PortraitPose)] {
+        switch care {
+        case .pet:
+            [(0.12, .init(lift: -0.7, lean: -2, wide: 1.044, tall: 0.967, eyes: 0.45, warmth: 0.14)),
+             (0.36, .init(lift: sleeping ? 0 : 3.8, lean: 2.5, wide: 0.982, tall: 1.034,
+                          eyes: sleeping ? 0.3 : 0.74, smile: 3.4, warmth: 0.33)), (0.87, .rest)]
+        case .feed:
+            [(0.18, .init(x: -1, lean: -3, tall: 0.97, mouth: 0.94)),
+             (0.39, .init(lean: 3.4, wide: 1.025, eyes: 0.69, smile: 3.2, mouth: 0.23, warmth: 0.24)),
+             (0.54, .init(lean: 1.5, smile: 2, mouth: 0.52, warmth: 0.15)), (0.86, .rest)]
+        case .polish:
+            [(0.15, .init(lean: -3, gloss: 0.02, sweep: 0.02)),
+             (0.45, .init(lean: 1.6, smile: 1, gloss: 0.86, sweep: 0.53)),
+             (0.72, .init(lean: 0.4, gloss: 0.02, sweep: 1.08)), (0.91, .rest)]
+        case .sleep:
+            [(0.32, .init(lift: sleeping ? -2.0 : 3.7, lean: sleeping ? -2 : 1,
+                          wide: sleeping ? 1.04 : 0.99, tall: sleeping ? 0.97 : 1.028,
+                          eyes: sleeping ? 0.6 : 1.04)), (0.87, .rest)]
+        case .talk:
+            [(0.18, .init(x: 1, lean: -3.6, eyes: 0.9, mouth: 0.83)),
+             (0.42, .init(x: 2, lean: -5, smile: 1.6, mouth: 0.28)),
+             (0.59, .init(lean: -2.2, mouth: 0.48)), (0.86, .rest)]
+        case .walk:
+            [(0.14, .init(x: -4, lean: -4.5, wide: 1.043, tall: 0.96)),
+             (0.38, .init(x: 9.0, lift: 7, lean: 5.5, wide: 0.98, tall: 1.04, smile: 1.5)),
+             (0.56, .init(x: 9.0, lift: -0.8, lean: 2.8, wide: 1.04, tall: 0.96, dust: 0.68)),
+             (0.77, .init(x: 1.4, lift: 1.3, lean: -1.5, dust: 0.18)), (0.95, .rest)]
+        case .music:
+            [(0.22, .init(x: -2.4, lift: 1, lean: -5.1, smile: 2.2, warmth: 0.10)),
+             (0.53, .init(x: 2.6, lift: 2.6, lean: 4.8, smile: 2.2, warmth: 0.18)),
+             (0.73, .init(x: -0.8, lean: -1.6, smile: 0.7)), (0.96, .rest)]
+        }
     }
 }
 
-/// Low-rate ambient effects for each backdrop. They stop offscreen and with Reduce Motion.
-private struct HabitatGlints: View {
+/// Small foreground marks anchor the scene without distracting from the face.
+private struct HabitatForeground: View {
     let habitat: Habitat
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.085)) { time in
-            Canvas { context, size in
-                let t = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 120)
-                let w = size.width, h = size.height
-                for i in 0..<7 {
-                    let n = Double(i)
-                    let x = CGFloat(0.07 + n * 0.13 + sin(t * 0.7 + n) * 0.022) * w
-                    let y = CGFloat((habitat == .space ? 0.23 : 0.70) + cos(t * 0.86 + n) * 0.057
-                                    + Double(i % 3) * 0.046) * h
-                    let opacity = 0.22 + 0.34 * (0.5 + 0.5 * sin(t * 1.6 + n))
-                    if habitat == .beach {
-                        var foam = Path()
-                        foam.move(to: CGPoint(x: x, y: y))
-                        foam.addQuadCurve(to: CGPoint(x: x + w * 0.075, y: y),
-                                          control: CGPoint(x: x + w * 0.033, y: y - 4))
-                        context.stroke(foam, with: .color(.white.opacity(opacity)), lineWidth: 1.3)
-                    } else {
-                        let radius: CGFloat = i.isMultiple(of: 3) ? 2.5 : 1.6
-                        context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: radius * 2, height: radius * 2)),
-                                     with: .color((habitat == .space ? .white : Color(red: 1, green: 0.95, blue: 0.65))
-                                        .opacity(opacity)))
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            for (x, y, factor) in [(0.10, 0.87, 1.0), (0.17, 0.93, 0.75), (0.86, 0.89, 0.9), (0.92, 0.81, 0.65)] {
+                let p = CGPoint(x: w * x, y: h * y)
+                switch habitat {
+                case .meadow:
+                    for blade in -1...1 {
+                        var path = Path()
+                        path.move(to: p)
+                        path.addQuadCurve(to: .init(x: p.x + Double(blade) * 7 * factor, y: p.y - 13 * factor),
+                                          control: .init(x: p.x + Double(blade) * 1.3, y: p.y - 9 * factor))
+                        context.stroke(path, with: .color(Color(red: 0.18, green: 0.34, blue: 0.21).opacity(0.70)),
+                                       style: StrokeStyle(lineWidth: 1.2 * factor, lineCap: .round))
                     }
+                case .beach, .space:
+                    let shape = Path(ellipseIn: CGRect(x: p.x - factor * 4, y: p.y - factor * 3,
+                                                       width: factor * 9, height: factor * 4))
+                    context.fill(shape, with: .color(habitat == .beach ? .white.opacity(0.38) : .black.opacity(0.22)))
                 }
             }
         }
@@ -594,20 +648,15 @@ private struct HabitatCard: View {
     let pet: Pet
     var act: (() -> Void)? = nil
     var reaction: PalReaction? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
-    @State private var visible = false
 
     private var habitat: Habitat { Habitat(rawValue: pet.scene) ?? .meadow }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             HabitatIllustration(habitat: habitat)
-            if act != nil && visible && !reduceMotion && phase == .active {
-                HabitatGlints(habitat: habitat)
-            }
+            HabitatForeground(habitat: habitat)
             VStack {
-                Spacer(minLength: 65)
+                Spacer(minLength: 46)
                 if let act {
                     Button(action: act) {
                         RockView(pet: pet, animated: true, reaction: reaction)
@@ -620,7 +669,7 @@ private struct HabitatCard: View {
                 } else {
                     RockView(pet: pet).frame(maxWidth: .infinity)
                 }
-                Spacer(minLength: 12)
+                Spacer(minLength: 24)
             }
             Label(habitat.caption, systemImage: habitat.symbol)
                 .font(.system(.caption, design: .serif, weight: .semibold))
@@ -657,8 +706,6 @@ private struct HabitatCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.33), lineWidth: 1)
             .allowsHitTesting(false))
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
     }
 }
 
@@ -667,8 +714,7 @@ private struct PebbleTouchStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.965 : 1)
-            .brightness(configuration.isPressed ? 0.035 : 0)
+            .brightness(configuration.isPressed ? 0.027 : 0)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: configuration.isPressed)
     }
 }
@@ -935,6 +981,7 @@ struct HomeView: View {
         return Button {
             if first, store.pet.startExpedition(.creek) {
                 store.message = "Off to Willow Creek!"
+                store.playCue(.trail)
                 store.save()
             }
             showExpeditions = true
@@ -1157,6 +1204,12 @@ struct CustomizeView: View {
                         guard !selected else { return }
                         withAnimation(quietMotion ? nil : .easeInOut(duration: 0.24)) {
                             choose(item.0)
+                        }
+                        if title == "Habitat" {
+                            store.updateHabitatSound()
+                            store.playCue(.scene)
+                        } else {
+                            store.playCue(.dress)
                         }
                         store.save()
                     } label: {

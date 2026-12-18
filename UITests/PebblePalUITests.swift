@@ -56,6 +56,7 @@ final class PebblePalUITests: XCTestCase {
         let hat = app.buttons["styleOption-Top Hat"]
         tapVisible(hat, in: app)
         XCTAssertEqual(hat.value as? String, "Selected")
+        capture(app, named: "Pebble Pal 2 — Outfit studio")
         app.tabBars.buttons["Journal"].tap()
         XCTAssertTrue(app.navigationBars["Journal"].exists)
         app.tabBars.buttons["Play"].tap()
@@ -160,6 +161,11 @@ final class PebblePalUITests: XCTestCase {
         let crystal = app.buttons["styleOption-Crystal"]
         tapVisible(crystal, in: app)
         XCTAssertEqual(crystal.value as? String, "Selected")
+        let beach = app.buttons["styleOption-Beach"]
+        tapVisible(beach, in: app)
+        XCTAssertEqual(beach.value as? String, "Selected")
+        app.tabBars.buttons["My Pal"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Habitat: Beach")).firstMatch.waitForExistence(timeout: 5))
         app.terminate()
         app.launch()
         XCTAssertTrue(normal.waitForExistence(timeout: 10))

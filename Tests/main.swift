@@ -189,14 +189,26 @@ func validatePCM(_ data: Data) {
 }
 validatePCM(audioCue)
 validatePCM(audioLoop)
-let originalEffects = ToneBank.Effect.allCases.map(ToneBank.effect)
+let originalEffects = ToneBank.Effect.allCases.map { ToneBank.effect($0) }
 assert(Set(originalEffects).count == ToneBank.Effect.allCases.count)
 originalEffects.forEach(validatePCM)
 let careTuneSeconds = Double(ToneBank.effect(.music).count - 44) / Double(2 * ToneBank.rate)
 assert((5.3...5.4).contains(careTuneSeconds))
 assert(audioLoop.count > ToneBank.rate * 2 * 14 && audioLoop.count < ToneBank.rate * 2 * 15)
 assert(ToneBank.fieldNotesLoop() == audioLoop)
-print("Original sound and music PCM tests passed.")
+let habitatScores = ToneBank.Habitat.allCases.map { ToneBank.habitatLoop($0) }
+assert(Set(habitatScores).count == ToneBank.Habitat.allCases.count)
+habitatScores.forEach(validatePCM)
+for score in habitatScores {
+    let seconds = Double(score.count - 44) / Double(2 * ToneBank.rate)
+    assert((29...38).contains(seconds), "habitat score duration")
+}
+for cue in [ToneBank.Effect.pet, .feed, .walk, .polish, .keepsake, .dress, .scene, .trail, .music] {
+    let variations = (0...2).map { ToneBank.effect(cue, variant: $0) }
+    assert(Set(variations).count == 3, "Each foley variation should be different")
+    variations.forEach(validatePCM)
+}
+print("Original action variants and all three soundtracks passed deterministic PCM checks.")
 
 #if DEBUG
 var real = Pet()

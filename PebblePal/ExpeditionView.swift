@@ -53,6 +53,7 @@ struct ExpeditionView: View {
                 Button {
                     if store.pet.startExpedition(trail) {
                         store.message = "Off to \(trail.title)!"
+                        store.playCue(.trail)
                         store.save()
                     }
                 } label: {
@@ -155,6 +156,8 @@ struct ExpeditionView: View {
             Button {
                 if store.pet.returnFromExpedition(runID: run.id) {
                     store.message = "Home again."
+                    let found = store.pet.expeditions?.report?.newFinds.isEmpty == false
+                    store.playCue(found ? .keepsake : .trail)
                     store.save()
                 }
             } label: {
@@ -201,9 +204,12 @@ struct ExpeditionView: View {
         return Button {
             let hadFind = choice.find.map { progress.finds.contains($0) || run.carried.contains($0) } ?? false
             if store.pet.takeExpeditionChoice(choice.id, runID: run.id, stopIndex: run.stopIndex) {
-                store.playCue(choice.find != nil && !hadFind ? .discovery : .play)
                 if let report = store.pet.expeditions?.report, store.pet.expeditions?.active == nil {
                     store.message = report.newFinds.isEmpty ? "Home from \(run.trail.title)." : "New finds in the field cabinet!"
+                    store.playCue(report.newFinds.isEmpty ? .trail : .keepsake)
+                } else {
+                    store.playCue(choice.find != nil && !hadFind ? .discovery : .walk,
+                                  variant: run.stopIndex)
                 }
                 store.save()
             }
