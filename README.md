@@ -15,6 +15,10 @@ swiftc PebblePal/Pet.swift PebblePal/PebbleAudio.swift Tests/main.swift -o /tmp/
 /tmp/pebble-tests
 ```
 
+## Save compatibility
+
+[Backward compatibility and upgrade release gates](docs/SAVE_COMPATIBILITY.md) are mandatory for every release.
+
 ## Distribution
 
 The released iPhone edition is on the [App Store](https://apps.apple.com/us/app/pebble-pal/id6847649774). This branch is the [v2 iPhone development candidate](docs/V2.md), not an App Store release. The app has no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md.

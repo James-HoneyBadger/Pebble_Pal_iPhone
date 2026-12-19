@@ -1,17 +1,7 @@
-# App Store metadata — Pebble Pal 1.0
-
-- Name: Pebble Pal (subject to the existing App Store Connect record)
-- Subtitle: Your little pebble companion
-- Keywords: pebble,virtual pet,casual,offline,mini games,collect,relax,companion
-- US price: $3.99, one-time purchase
-- Primary category: Games
-- Suggested subcategory: Casual
-- Support URL: https://honeybadgeruniverse.com/apps/pebble-pal/support.html
-- Privacy policy URL: https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html
-- Bundle ID: com.jamestemple.pebblepal
-- Version: 1.0, build 2
-- Distribution: iPhone only; opt out of Mac and Vision Pro availability in App Store Connect.
-- App privacy: no data collected by the app, no tracking.
-- No IAP, subscriptions, advertising, accounts or external services.
-- Age rating: complete Apple's questionnaire based on actual content.
-- Release: manual release recommended pending owner approval.
+# Pebble Pal 2.0 candidate
+Existing Apple ID 6847649774; bundle com.jamestemple.pebblepal; Watch com.jamestemple.pebblepal.watchkitapp. Build 9, subject to App Store Connect uniqueness verification. Retain $3.99 one-time price, existing category, territories and release mode.
+Subtitle: Your little pebble companion
+Keywords: pebble,virtual pet,casual,offline,collect,relax,companion
+Support: https://honeybadgeruniverse.com/apps/pebble-pal/support.html
+Privacy: https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html
+Native Watch embedded in iOS; native visionOS under same record if supported. No data collected by developer. Update public privacy policy to disclose opt-in local peer sharing and review questionnaire against actual behavior. Verify age questionnaire, screenshots, signing and all acceptance gates before submission.

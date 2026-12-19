@@ -87,10 +87,29 @@ assert(migrated.expeditions == nil && migrated.name == "Old Rocky")
 assert(migrated.level == 7 && migrated.xp == 11 && migrated.bond == 62)
 assert(migrated.counts["Feed"] == 23 && migrated.journal.first?.text == "Won a game!")
 assert(migrated.skin == "Rose Quartz" && migrated.scene == "Beach" && migrated.wins == 5)
+// Permanent upgrade regression: the complete historical save must survive a disk round trip.
+assert(migrated.accessory == "Top Hat" && migrated.streak == 4 && migrated.games == 13)
+assert(migrated.happiness == 84 && migrated.fullness == 76 && migrated.energy == 66)
+assert(migrated.cleanliness == 95 && !migrated.sleeping)
+assert(migrated.created.timeIntervalSinceReferenceDate == 814000000)
+assert(migrated.updated.timeIntervalSinceReferenceDate == 815000000)
+assert(migrated.lastVisit.timeIntervalSinceReferenceDate == 815000000)
+assert(migrated.journal.first?.id == UUID(uuidString: "8B4B3EAE-C721-4E80-8AC0-B772237887B2"))
+try legacy.write(to: saveURL, options: .atomic)
+let legacyOnDisk = PetPersistence.load(from: saveURL)
+assert(!legacyOnDisk.unreadable && !legacyOnDisk.recovered)
+try PetPersistence.save(legacyOnDisk.pet, to: saveURL)
+let legacyReloaded = PetPersistence.load(from: saveURL)
+let canonical = JSONEncoder()
+canonical.outputFormatting = .sortedKeys
+assert(try! canonical.encode(legacyReloaded.pet) == canonical.encode(migrated))
+assert(!legacyReloaded.unreadable && !legacyReloaded.recovered)
 
-// A newly returning player can start even if their pal is asleep or tired.
+// Sleeping blocks all gameplay; after waking, low energy does not block a relaxed outing.
 migrated.sleeping = true
 migrated.energy = 0
+assert(!migrated.startExpedition(.creek))
+migrated.sleeping = false
 assert(migrated.startExpedition(.creek))
 let initialRun = migrated.expeditions!.active!
 assert(initialRun.supplies == 6 && initialRun.stopIndex == 0)
@@ -293,5 +312,138 @@ let secondLine = chatty.care(.pet)
 assert(firstLine != secondLine)
 chatty.sleeping = true
 assert(chatty.greeting().contains("dreaming"))
+chatty.sleeping = false
+chatty.scene = "Beach"
+let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: chatty.lastVisit)!
+assert(chatty.greeting(after: tomorrow).contains("sea air"))
+chatty.scene = "Space"
+assert(chatty.greeting(after: tomorrow).contains("stars"))
+chatty.scene = "Meadow"
+assert(chatty.greeting(after: tomorrow).contains("sit together"))
 assert(migrated.games == 13 && migrated.wins == 5)
 print("Companion personality and historical game-counter preservation passed.")
+
+
+// Permanent achievement migration, including a broken streak, should not lose a trophy.
+var trophyPet = Pet()
+trophyPet.streak = 7
+trophyPet.wins = 5
+trophyPet.games = 9
+trophyPet.visit(trophyPet.lastVisit.addingTimeInterval(3 * 86400))
+assert(trophyPet.streak == 1)
+assert(trophyPet.trophyIDs.contains("week"))
+assert(trophyPet.trophyIDs.contains("legacy"))
+assert(!trophyPet.trophies.contains("Game champion"))
+try PetPersistence.save(trophyPet, to: saveURL)
+let trophyReload = PetPersistence.load(from: saveURL).pet
+assert(trophyReload.trophyIDs.isSuperset(of: ["week", "legacy"]))
+assert(trophyReload.wins == 5 && trophyReload.games == 9)
+assert(Pet.trophyCatalog.count == 25)
+assert(Set(Pet.trophyCatalog.map(\.id)).count == 25)
+var milestone = Pet()
+milestone.level = 20; milestone.bond = 100; milestone.streak = 7
+milestone.created = Date(timeIntervalSinceNow: -366*86400)
+milestone.counts = Dictionary(uniqueKeysWithValues: Care.allCases.map { ($0.rawValue,100) })
+milestone.games = 5; milestone.wins = 5
+var field = ExpeditionProgress()
+field.finds = Set(ExpeditionFind.allCases)
+field.finishedTrails = Set(ExpeditionTrail.allCases)
+field.stamps = Dictionary(uniqueKeysWithValues: ExpeditionTrail.allCases.map { ($0, Set(TrailStamp.allCases)) })
+milestone.expeditions = field
+milestone.rememberTrophies()
+assert(milestone.trophyIDs == Set(Pet.trophyCatalog.map(\.id)))
+print("All 25 trophies reachable; legacy trophies and broken-streak trophy persist.")
+
+
+// Sleep is an exclusive gameplay state, preserving an unfinished outing.
+var nap = Pet()
+assert(nap.startExpedition(.creek))
+let napRun = nap.expeditions!.active!
+_ = nap.care(.sleep)
+let sleepingXP = nap.xp, sleepingCount = nap.interactions
+for action in Care.allCases where action != .sleep {
+    _ = nap.care(action, snack: Snack.all[0])
+    assert(nap.xp == sleepingXP && nap.interactions == sleepingCount && nap.sleeping)
+}
+assert(!nap.startExpedition(.bluff))
+assert(!nap.takeExpeditionChoice("bridge", runID: napRun.id, stopIndex: 0))
+assert(!nap.returnFromExpedition(runID: napRun.id))
+assert(nap.expeditions!.active!.id == napRun.id && nap.expeditions!.active!.stopIndex == 0)
+_ = nap.care(.sleep)
+assert(!nap.sleeping && nap.takeExpeditionChoice("bridge", runID: napRun.id, stopIndex: 0))
+print("Exclusive sleep state blocks every care and expedition action, then resumes.")
+
+
+// Difficulty preserves default V1 behavior; all individual finds are reachable even on Expert.
+assert(Pet().effectiveDifficulty == .balanced)
+for difficulty in PalDifficulty.allCases {
+    var sample = Pet()
+    assert(sample.setDifficulty(difficulty))
+    assert(sample.startExpedition(.cove))
+    assert(sample.expeditions!.active!.supplies == difficulty.supplies)
+    assert(!sample.setDifficulty(.relaxed))
+    assert(sample.expeditions!.active!.narrative?.isEmpty == false)
+    let run = sample.expeditions!.active!
+    assert(sample.takeExpeditionChoice("shells", runID: run.id, stopIndex: 0))
+    let story = sample.expeditions!.active!.narrative
+    try PetPersistence.save(sample,to:saveURL)
+    let reloaded = PetPersistence.load(from:saveURL).pet
+    assert(reloaded.effectiveDifficulty == difficulty && reloaded.expeditions!.active!.narrative == story)
+}
+var conversational = Pet()
+var responses = Set<String>(), previous = ""
+for _ in 0..<100 {
+    let line = conversational.care(.talk)
+    assert(line != previous)
+    responses.insert(line); previous = line
+}
+assert(responses.count >= 8)
+print("All four difficulty settings, random nonrepeating narrative and persistence passed.")
+
+
+// Customization presets are additive to old saves and survive relaunch.
+var styled = Pet()
+styled.skin = "Amethyst"; styled.accessory = "Top Hat"; styled.scene = "Beach"
+assert(styled.saveOutfit(named:"  Evening stroll  "))
+let look = styled.outfits!.first!
+styled.skin = "Granite"; styled.scene = "Meadow"; styled.accessory = "None"
+assert(styled.applyOutfit(look.id))
+assert(styled.skin == "Amethyst" && styled.accessory == "Top Hat" && styled.scene == "Beach")
+try PetPersistence.save(styled,to:saveURL)
+let styledReloaded = PetPersistence.load(from:saveURL).pet
+assert(styledReloaded.outfits == styled.outfits)
+assert(styled.deleteOutfit(look.id) && styled.outfits?.isEmpty == true)
+var repeatTrip=Pet()
+for _ in 0..<2 {
+    assert(repeatTrip.startExpedition(.creek))
+    while let r=repeatTrip.expeditions?.active,let stop=r.nextStop {
+        assert(repeatTrip.takeExpeditionChoice(stop.choices[1].id,runID:r.id,stopIndex:r.stopIndex))
+    }
+}
+assert(repeatTrip.xp == 10, "Repeated empty trips should not farm XP")
+print("Appearance presets, persisted customizations and no-repeat expedition XP passed.")
+
+// Repeated instant actions cannot farm XP, bond, counts or journal entries.
+var bounded = Pet()
+let rewardTime = bounded.updated
+_ = bounded.care(.pet, at: rewardTime)
+let stableProgress = (bounded.xp, bounded.level, bounded.bond, bounded.interactions, bounded.journal.count)
+for _ in 0..<1000 { _ = bounded.care(.pet, at: rewardTime) }
+assert(bounded.xp == stableProgress.0 && bounded.level == stableProgress.1 && bounded.bond == stableProgress.2)
+assert(bounded.interactions == stableProgress.3 && bounded.journal.count == stableProgress.4)
+try PetPersistence.save(bounded,to:saveURL)
+bounded = PetPersistence.load(from:saveURL).pet
+_ = bounded.care(.pet, at: rewardTime.addingTimeInterval(29))
+assert(bounded.xp == stableProgress.0)
+_ = bounded.care(.pet, at: rewardTime.addingTimeInterval(31))
+assert(bounded.xp == stableProgress.0 + 4)
+_ = bounded.care(.sleep, at: rewardTime.addingTimeInterval(31))
+assert(bounded.sleeping)
+_ = bounded.care(.sleep, at: rewardTime.addingTimeInterval(31))
+assert(!bounded.sleeping)
+let beforeBad = try Data(contentsOf:saveURL)
+var invalid = bounded
+invalid.name = ""
+do { try PetPersistence.save(invalid,to:saveURL); assertionFailure("Invalid state written") } catch {}
+assert(try! Data(contentsOf:saveURL) == beforeBad)
+print("Persisted cooldown, immediate wake, invalid-write rejection passed.")

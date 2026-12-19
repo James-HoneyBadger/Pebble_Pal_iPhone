@@ -93,11 +93,14 @@ import AVFoundation
         let requested = habitat
         assemblingHabitat = requested
         Task { [weak self] in
-            let data = await Task.detached(priority: .utility) { ToneBank.habitatLoop(requested) }.value
+            let data = await Task.detached(priority: .utility) {
+                guard let url = Bundle.main.url(forResource: requested.soundtrackFile, withExtension: "m4a", subdirectory: "Soundtrack") else { return nil as Data? }
+                return try? Data(contentsOf: url)
+            }.value
             guard let self else { return }
             assemblingHabitat = nil
+            guard let data else { return } // Fail silent; do not substitute a short synthetic loop.
             musicCache[requested] = data
-            // A slow render must not revive a muted or already replaced habitat.
             refreshMusic()
         }
     }
@@ -359,6 +362,9 @@ enum ToneBank {
 
     enum Habitat: String, CaseIterable, Sendable {
         case meadow = "Meadow", beach = "Beach", space = "Space"
+        var soundtrackFile: String {
+            switch self { case .meadow: "Willow-Morning"; case .beach: "Tides-and-Treasures"; case .space: "Quiet-Constellations" }
+        }
     }
 
     private enum Voice { case wood, string, glass, pad }

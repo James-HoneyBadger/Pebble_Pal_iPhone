@@ -29,7 +29,7 @@ struct PalReaction: Equatable {
         recoveredSave = loaded.recovered
         unreadableSave = loaded.unreadable
         storageError = loaded.unreadable
-        message = pet.greeting()
+        message = pet.expeditions?.active?.narrative ?? pet.expeditions?.active?.nextStop.map { "We’re still at \($0.name). Ready to explore?" } ?? pet.greeting()
         pet.visit(); save()
     }
     func save() {
@@ -46,9 +46,11 @@ struct PalReaction: Equatable {
         } catch { storageError = true }
     }
     func act(_ care: Care, snack: Snack? = nil) {
+        pet.advance()
         let before = pet.counts[care.rawValue, default: 0]
+        let accepted = pet.canCare(care, snack: snack)
         message = pet.care(care, snack: snack)
-        if pet.counts[care.rawValue, default: 0] > before {
+        if accepted {
             reactionSequence &+= 1
             reaction = PalReaction(sequence: reactionSequence, care: care)
             let cue: PebbleAudio.Cue = switch care {
@@ -62,6 +64,33 @@ struct PalReaction: Equatable {
             }
             playCue(cue, variant: before)
         }
+        save()
+    }
+    func beginOuting(_ trail: ExpeditionTrail) {
+        guard pet.startExpedition(trail) else { return }
+        message = pet.expeditions?.active?.narrative ?? "Off to \(trail.title)! Let's explore together."
+        playCue(.trail)
+        save()
+    }
+    func chooseOuting(_ choice: ExpeditionChoice, run: ExpeditionRun) {
+        let known = choice.find.map { pet.expeditions?.finds.contains($0) == true } ?? false
+        guard pet.takeExpeditionChoice(choice.id, runID: run.id, stopIndex: run.stopIndex) else { return }
+        reactionSequence &+= 1
+        reaction = PalReaction(sequence: reactionSequence, care: .walk)
+        if let next = pet.expeditions?.active {
+            message = next.narrative ?? "On we go, together."
+            playCue(choice.find != nil && !known ? .discovery : .walk, variant: next.stopIndex)
+        } else if let report = pet.expeditions?.report {
+            message = report.newFinds.isEmpty ? "Home from \(run.trail.title). What a lovely day!" : "We brought home something special!"
+            playCue(report.newFinds.isEmpty ? .trail : .keepsake)
+        }
+        save()
+    }
+    func endOuting(_ run: ExpeditionRun) {
+        guard pet.returnFromExpedition(runID: run.id) else { return }
+        let found = pet.expeditions?.report?.newFinds.isEmpty == false
+        message = found ? "Home again, with a little treasure." : "Home again. Glad we went together."
+        playCue(found ? .keepsake : .trail)
         save()
     }
     func playCue(_ cue: PebbleAudio.Cue, variant: Int = 0) {
@@ -93,8 +122,9 @@ struct PalReaction: Equatable {
     func tick() { pet.advance(); save() }
     func visit() {
         let previous = pet.lastVisit
+        let welcome = pet.greeting()
         pet.visit()
-        if pet.lastVisit != previous { message = pet.greeting() }
+        if pet.lastVisit != previous { message = welcome }
         save()
     }
 #if DEBUG
@@ -112,6 +142,7 @@ struct PalReaction: Equatable {
     }
 #endif
     func reset() {
+        guard !pet.sleeping else { return }
 #if DEBUG
         if savedPlaySession != nil {
             toggleUnlockedVisit()
@@ -450,6 +481,10 @@ private struct StoneSurface: View, Equatable {
         case "Rose Quartz": .init(red: 0.80, green: 0.52, blue: 0.60)
         case "Gold": .init(red: 0.80, green: 0.58, blue: 0.28)
         case "Crystal": .init(red: 0.44, green: 0.65, blue: 0.77)
+        case "Amethyst": .init(red: 0.60, green: 0.42, blue: 0.68)
+        case "Jasper": .init(red: 0.71, green: 0.38, blue: 0.30)
+        case "Sea Glass": .init(red: 0.35, green: 0.70, blue: 0.65)
+        case "Basalt": .init(red: 0.27, green: 0.30, blue: 0.32)
         default: .init(red: 0.55, green: 0.52, blue: 0.46)
         }
     }
@@ -656,11 +691,18 @@ private struct HabitatCard: View {
     var reaction: PalReaction? = nil
 
     private var habitat: Habitat { Habitat(rawValue: pet.scene) ?? .meadow }
+    private var trip: ExpeditionRun? { act == nil ? nil : pet.expeditions?.active }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HabitatIllustration(habitat: habitat)
-            HabitatForeground(habitat: habitat)
+            if let trip {
+                TrailPlate(trail: trip.trail, stopIndex: trip.stopIndex)
+                    .id("\(trip.trail.rawValue)-\(trip.stopIndex)").transition(.opacity)
+            } else {
+                HabitatIllustration(habitat: habitat)
+                HabitatForeground(habitat: habitat)
+            }
             VStack {
                 Spacer(minLength: 46)
                 if let act {
@@ -669,25 +711,27 @@ private struct HabitatCard: View {
                             .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
                     .buttonStyle(PebbleTouchStyle())
+                    .disabled(pet.sleeping)
                     .accessibilityLabel("Pet \(pet.name)")
-                    .accessibilityHint(pet.sleeping ? "Give your sleeping pal a gentle pat" : "Give your pal a friendly pat")
+                    .accessibilityHint(pet.sleeping ? "Wake your pal before interacting" : "Give your pal a friendly pat")
                     .accessibilityIdentifier("petRock")
                 } else {
                     RockView(pet: pet).frame(maxWidth: .infinity)
                 }
                 Spacer(minLength: 24)
             }
-            Label(habitat.caption, systemImage: habitat.symbol)
+            Label(trip?.trail.title ?? habitat.caption, systemImage: trip?.trail.symbol ?? habitat.symbol)
                 .font(.system(.caption, design: .serif, weight: .semibold))
                 .foregroundStyle(Color(red: 0.19, green: 0.23, blue: 0.20))
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(Color(red: 1, green: 0.98, blue: 0.92), in: Capsule())
                 .padding(13)
-                .accessibilityLabel("Habitat: \(pet.scene)")
+                .accessibilityLabel(trip.map { "Outing habitat: \($0.trail.title)" } ?? "Habitat: \(pet.scene)")
+                .accessibilityIdentifier("homeHabitatContext")
         }
         .overlay(alignment: .bottomLeading) {
             if act != nil {
-                Label("Tap to pet", systemImage: "hand.tap")
+                Label(pet.sleeping ? "Sleeping" : "Tap to pet", systemImage: pet.sleeping ? "moon.stars.fill" : "hand.tap")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color(red: 0.19, green: 0.23, blue: 0.20))
                     .padding(.horizontal, 9).padding(.vertical, 5)
@@ -708,7 +752,9 @@ private struct HabitatCard: View {
                 .allowsHitTesting(false)
             }
         }
-        .frame(minHeight: 230)
+        .frame(minHeight: 245)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.42), value: trip?.stopIndex)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.42), value: trip?.trail)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.33), lineWidth: 1)
             .allowsHitTesting(false))
@@ -743,6 +789,8 @@ struct HomeView: View {
     @State private var draft = ""
     @State private var reset = false
     @State private var showVitals = false
+    @State private var showCare = false
+    @State private var showOutingActions = false
     @State private var showExpeditions = false
     @State private var showHelp = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -750,19 +798,24 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack {
+#if DEBUG
                             fieldNotesLabel
+#endif
                             Spacer(minLength: 8)
+                            if !p.sleeping {
                             Button { showHelp = true } label: {
-                                Label("Getting started", systemImage: "questionmark.circle")
+                                Image(systemName: "questionmark.circle")
+                                    .accessibilityLabel("Getting started")
                                     .font(.subheadline.weight(.medium))
                                     .frame(minHeight: 44)
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(FieldGuide.moss)
                             .accessibilityIdentifier("homeHelp")
+                            }
                         }
                         Text(p.name).font(.system(.largeTitle, design: .serif, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
@@ -792,7 +845,91 @@ struct HomeView: View {
                     }
                     .padding(9)
                     .background(FieldGuide.panel())
-                    outingButton
+                    if p.sleeping {
+                        Label(p.expeditions?.active == nil ? "Your pal is asleep." : "Outing paused while your pal sleeps.", systemImage: "moon.stars.fill")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("sleepingStatus")
+                    } else {
+                        if let trip = p.expeditions?.active, let stop = trip.nextStop { activeOutingCard(trip, stop) }
+                        outingButton
+                    }
+                    if p.sleeping {
+                        Button { store.act(.sleep) } label: {
+                            Label("Wake up", systemImage: "sun.max.fill")
+                                .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                        }.buttonStyle(.borderedProminent).accessibilityIdentifier("careSleep")
+                    } else {
+                        Button { showCare = true } label: {
+                            HStack {
+                                Label("Care for your pal", systemImage: "heart.fill")
+                                    .font(.system(.headline, design: .serif))
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption)
+                            }
+                            .padding(14).frame(maxWidth: .infinity, minHeight: 48)
+                            .background(FieldGuide.panel(18))
+                        }.buttonStyle(.plain).accessibilityIdentifier("careMenu")
+                    }
+                    if store.storageError {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Save unavailable. Existing files are preserved.", systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.red)
+                            Button("Retry save") { store.save() }.buttonStyle(.bordered)
+                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(FieldGuide.panel(18))
+                    }
+                    if store.recoveredSave {
+                        Label("Recovered your pal from the previous saved copy.", systemImage: "arrow.counterclockwise")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }.padding(16).frame(maxWidth: 610)
+                    .frame(maxWidth: .infinity)
+            }.background(FieldGuide.paper.ignoresSafeArea()).navigationTitle("Pebble Pal").navigationBarTitleDisplayMode(.inline)
+                .toolbar(p.sleeping ? .hidden : .visible, for: .tabBar)
+                .navigationDestination(isPresented: $showExpeditions) { ExpeditionView() }
+                .toolbar {
+                    if !p.sleeping {
+                    ToolbarItem(placement:.topBarLeading) { Button("Rename") { draft = p.name; rename = true }.disabled(p.sleeping) }
+                    ToolbarItem(placement:.topBarTrailing) {
+                        Menu {
+                            Button(store.sound ? "Turn sound effects off" : "Turn sound effects on") { store.toggleSounds() }
+                            Button(store.music ? "Turn ambient music off" : "Turn ambient music on") { store.toggleMusic() }
+                            Menu {
+                                ForEach(PalDifficulty.allCases) { level in
+                                    Button {
+                                        if store.pet.setDifficulty(level) { store.save() }
+                                    } label: {
+                                        if p.effectiveDifficulty == level { Label(level.title, systemImage: "checkmark") }
+                                        else { Text(level.title) }
+                                    }
+                                }
+                            } label: { Label("Difficulty: \(p.effectiveDifficulty.title)", systemImage: "slider.horizontal.3") }
+                            .disabled(p.sleeping || p.expeditions?.active != nil)
+
+                            ShareLink(item:"Meet \(p.name), my level \(p.level) Pebble Pal!").disabled(p.sleeping)
+                            Button("Reset pet",role:.destructive) { reset = true }.disabled(p.sleeping)
+                        } label: { Image(systemName:"gearshape") }.accessibilityLabel("Settings")
+                    }
+                    }
+                }
+                .alert("Rename your pal",isPresented:$rename) {
+                    TextField("Name",text:$draft)
+                    Button("Save") { let n = draft.trimmingCharacters(in:.whitespacesAndNewlines); if !n.isEmpty { store.pet.name = String(n.prefix(30)); store.save() } }
+                    Button("Cancel",role:.cancel) {}
+                }
+                .confirmationDialog("Start over? This erases your pet's progress.",isPresented:$reset,titleVisibility:.visible) {
+                    Button("Reset pet",role:.destructive) { store.reset() }
+                }
+                .sheet(isPresented: $showHelp) { gettingStarted }
+                .sheet(isPresented: $showCare) { careSheet }
+
+
+        }
+    }
+    private var careSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 10) {
                         FieldGuide.label("Spend time together")
                         Text(careSuggestion).font(.subheadline).foregroundStyle(.secondary)
@@ -800,13 +937,13 @@ struct HomeView: View {
                         LazyVGrid(columns: careColumns, spacing: 9) {
                             ForEach(Care.allCases, id: \.self) { action in
                                 Button {
-                                    if action == .feed { snacks = true } else { store.act(action) }
+                                    if action == .feed { snacks = true } else { store.act(action); if store.pet.sleeping { showCare = false } }
                                 } label: {
                                     careTile(action)
                                 }
                                 .buttonStyle(PebbleTouchStyle())
-                                .disabled(p.sleeping && action != .sleep && action != .pet)
-                                .opacity(p.sleeping && action != .sleep && action != .pet ? 0.48 : 1)
+                                .disabled(p.sleeping && action != .sleep)
+                                .opacity(p.sleeping && action != .sleep ? 0.48 : 1)
                                 .accessibilityIdentifier("care\(action.rawValue)")
                             }
                         }
@@ -831,42 +968,13 @@ struct HomeView: View {
                     .padding(15)
                     .background(FieldGuide.panel(18))
                     .accessibilityIdentifier("petVitals")
-                    if store.storageError {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Save unavailable. Existing files are preserved.", systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.red)
-                            Button("Retry save") { store.save() }.buttonStyle(.bordered)
-                        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(FieldGuide.panel(18))
-                    }
-                    if store.recoveredSave {
-                        Label("Recovered your pal from the previous saved copy.", systemImage: "arrow.counterclockwise")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }.padding(16).frame(maxWidth: 610)
-                    .frame(maxWidth: .infinity)
-            }.background(FieldGuide.paper.ignoresSafeArea()).navigationTitle("Pebble Pal").navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(isPresented: $showExpeditions) { ExpeditionView() }
-                .toolbar {
-                    ToolbarItem(placement:.topBarLeading) { Button("Rename") { draft = p.name; rename = true } }
-                    ToolbarItem(placement:.topBarTrailing) {
-                        Menu {
-                            Button(store.sound ? "Turn sound effects off" : "Turn sound effects on") { store.toggleSounds() }
-                            Button(store.music ? "Turn ambient music off" : "Turn ambient music on") { store.toggleMusic() }
-                            ShareLink(item:"Meet \(p.name), my level \(p.level) Pebble Pal!")
-                            Button("Reset pet",role:.destructive) { reset = true }
-                        } label: { Image(systemName:"gearshape") }.accessibilityLabel("Settings")
-                    }
-                }
-                .alert("Rename your pal",isPresented:$rename) {
-                    TextField("Name",text:$draft)
-                    Button("Save") { let n = draft.trimmingCharacters(in:.whitespacesAndNewlines); if !n.isEmpty { store.pet.name = String(n.prefix(30)); store.save() } }
-                    Button("Cancel",role:.cancel) {}
-                }
-                .confirmationDialog("Start over? This erases your pet's progress.",isPresented:$reset,titleVisibility:.visible) {
-                    Button("Reset pet",role:.destructive) { store.reset() }
-                }
-                .sheet(isPresented: $showHelp) { gettingStarted }
+
+                }.padding(16).frame(maxWidth: 610).frame(maxWidth: .infinity)
+            }.background(FieldGuide.paper.ignoresSafeArea())
+                .navigationTitle("Care")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCare = false } } }
+        }
                 .sheet(isPresented:$snacks) {
                     NavigationStack {
                         List(Snack.all) { snack in
@@ -876,9 +984,8 @@ struct HomeView: View {
                         }.navigationTitle("Choose a snack").toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { snacks = false } } }
                     }.presentationDetents([.medium,.large])
                 }
-
-        }
     }
+
     private func careTile(_ action: Care) -> some View {
         let color: Color = switch action {
         case .feed: Color(red: 0.58, green: 0.35, blue: 0.17)
@@ -940,6 +1047,7 @@ struct HomeView: View {
                              "Finish or head home to put your finds in the field cabinet. Display your favorite keepsake beside your pal, or let the latest find appear. Try a different path next time.")
                     helpStep("Stay a little longer", "heart.fill",
                              "Outings has trails and your field notebook. Style changes your pal and its home. Journal keeps your memories. It’s fine to take a break.")
+                    helpStep("Choose your pace", "slider.horizontal.3", "Choose Relaxed, Balanced, Adventurous or Expert in Settings between outings. Higher difficulty means fewer supplies and faster care changes. No timers.")
                     helpStep("Listen in", "music.note",
                              "Tap Tune to play music for your pal. The separate ambient soundtrack is optional in Settings.")
                 }
@@ -965,12 +1073,56 @@ struct HomeView: View {
     }
 
     private var careSuggestion: String {
-        if p.sleeping { return "Your pal is napping. Let it rest, or tap Wake." }
+        if p.sleeping { return "Wake your pal to continue caring or exploring." }
         if p.energy < 25 { return "A little low on energy. Try a nap." }
         if p.fullness < 35 { return "A snack would go down well." }
         if p.cleanliness < 38 { return "Try Polish to bring out the shine." }
         if p.interactions == 0 { return "Tap your pal to say hello, or choose a care action. There’s no wrong order." }
         return "Feed, polish, explore, or just hang out. There’s no daily checklist."
+    }
+
+    private func activeOutingCard(_ run: ExpeditionRun, _ stop: ExpeditionStop) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Exploring \(run.trail.title)", systemImage: run.trail.symbol)
+                .font(.system(.headline, design: .serif))
+                .accessibilityIdentifier("homeExpeditionContext")
+            Text(stop.name).font(.title3.weight(.semibold))
+                .accessibilityIdentifier("homeExpeditionStop")
+            Text("Stop \(run.stopIndex + 1) of \(run.trail.stops.count) · \(run.supplies) supplies · \(run.carried.count) finds")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("homeExpeditionProgress")
+            ProgressView(value: Double(run.stopIndex), total: Double(run.trail.stops.count))
+                .accessibilityHidden(true)
+            Button {
+                showOutingActions.toggle()
+            } label: {
+                HStack {
+                    Text(showOutingActions ? "Hide choices" : "Choose next step").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Image(systemName: showOutingActions ? "chevron.up" : "chevron.down")
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.bordered).accessibilityIdentifier("homeExpeditionActions")
+            if showOutingActions {
+            Text(stop.prompt).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            ForEach(stop.choices) { choice in
+                Button { store.chooseOuting(choice, run: run) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(choice.title).font(.subheadline.weight(.semibold))
+                        Text(choice.supplyChange < 0 ? "Use \(-choice.supplyChange) supplies" : choice.supplyChange > 0 ? "Gain \(min(choice.supplyChange, ExpeditionRun.maxSupplies-run.supplies)) supplies" : "Keep your supplies")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }.buttonStyle(.bordered)
+                    .disabled(!run.canTake(choice))
+                    .accessibilityIdentifier("homeExpeditionChoice-\(choice.id)")
+            }
+            Button { store.endOuting(run) } label: {
+                Label("Return home", systemImage: "house").frame(minHeight: 44)
+            }.buttonStyle(.bordered).accessibilityIdentifier("homeExpeditionReturn")
+            }
+
+        }
+        .padding(15).frame(maxWidth: .infinity, alignment: .leading)
+        .background(FieldGuide.panel(18))
     }
 
     private var outingButton: some View {
@@ -985,11 +1137,7 @@ struct HomeView: View {
             ?? (first ? "Take a short walk along Willow Creek"
                 : hasFinds ? "Try a different trail or take a new path" : "Choose a trail and bring a find home")
         return Button {
-            if first, store.pet.startExpedition(.creek) {
-                store.message = "Off to Willow Creek!"
-                store.playCue(.trail)
-                store.save()
-            }
+            if first { store.beginOuting(.creek) }
             showExpeditions = true
         } label: {
             HStack(spacing: 12) {
@@ -1033,7 +1181,9 @@ struct CustomizeView: View {
     @EnvironmentObject var store: PetStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var quietMotion
-    private let skins = [("Granite",1),("Marble",1),("Obsidian",3),("Jade",5),("Rose Quartz",7),("Gold",14),("Crystal",18)]
+    @State private var namingLook = false
+    @State private var lookName = ""
+    private let skins = [("Granite",1),("Marble",1),("Obsidian",3),("Jade",5),("Rose Quartz",7),("Gold",14),("Crystal",18),("Amethyst",6),("Jasper",8),("Sea Glass",11),("Basalt",16)]
     private let hats = [("None",1),("Top Hat",1),("Bow",1),("Shades",2),("Crown",3),("Flower",4)]
     private let scenes = [("Meadow",1),("Beach",5),("Space",8)]
 
@@ -1051,6 +1201,29 @@ struct CustomizeView: View {
                     }
                     .padding(8)
                     .background(FieldGuide.panel())
+                    DisclosureGroup("My saved looks") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(store.pet.outfits ?? []) { look in
+                                HStack {
+                                    Button {
+                                        if store.pet.applyOutfit(look.id) { store.updateHabitatSound(); store.playCue(.dress); store.save() }
+                                    } label: {
+                                        VStack(alignment: .leading) {
+                                            Text(look.name).font(.headline)
+                                            Text("\(look.skin) · \(look.accessory) · \(look.scene)").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }.buttonStyle(.plain).accessibilityIdentifier("savedLook-\(look.name)")
+                                    Spacer()
+                                    Button(role: .destructive) {
+                                        if store.pet.deleteOutfit(look.id) { store.save() }
+                                    } label: { Image(systemName: "trash") }.accessibilityLabel("Delete \(look.name)")
+                                }.disabled(store.pet.sleeping)
+                            }
+                            Button("Save current look") { lookName = ""; namingLook = true }
+                                .disabled(store.pet.sleeping || (store.pet.outfits?.count ?? 0) >= 12)
+                                .accessibilityIdentifier("saveLook")
+                        }.padding(.top, 8)
+                    }.padding(15).background(FieldGuide.panel(18))
                     section("Accessories", hats, store.pet.accessory) {
                         store.pet.accessory = $0
                     }
@@ -1067,6 +1240,11 @@ struct CustomizeView: View {
             }
             .background(FieldGuide.paper.ignoresSafeArea())
             .navigationTitle("Style")
+            .alert("Name your look", isPresented: $namingLook) {
+                TextField("Look name", text: $lookName)
+                Button("Save") { if store.pet.saveOutfit(named: lookName) { store.save() } }
+                Button("Cancel", role: .cancel) {}
+            }
         }
     }
 
@@ -1121,8 +1299,8 @@ struct CustomizeView: View {
                     }
                     .buttonStyle(PebbleTouchStyle())
                     .foregroundStyle(.primary)
-                    .disabled(locked)
-                    .opacity(locked ? 0.65 : 1)
+                    .disabled(locked || store.pet.sleeping)
+                    .opacity(locked || store.pet.sleeping ? 0.65 : 1)
                     .accessibilityIdentifier("styleOption-\(item.0)")
                     .accessibilityLabel(item.0)
                     .accessibilityValue(selected ? "Selected" : locked ? "Unlocks at level \(item.1)" : "Available")
@@ -1145,7 +1323,7 @@ struct CustomizeView: View {
                 "Granite": .gray, "Marble": .init(red: 0.79, green: 0.76, blue: 0.69),
                 "Obsidian": .init(red: 0.27, green: 0.33, blue: 0.43),
                 "Jade": .init(red: 0.29, green: 0.59, blue: 0.45),
-                "Rose Quartz": .pink, "Gold": .orange, "Crystal": .cyan
+                "Rose Quartz": .pink, "Gold": .orange, "Crystal": .cyan, "Amethyst": .purple, "Jasper": .brown, "Sea Glass": .mint, "Basalt": .gray
             ]
             RockShape()
                 .fill(LinearGradient(colors: [.white, shades[item] ?? .gray, .black.opacity(0.62)],
@@ -1170,8 +1348,24 @@ struct JournalView: View {
                     }.padding(.vertical, 6)
                 }
                 Section("Trophies") {
-                    if store.pet.trophies.isEmpty { Text("Care for your pal to collect trophies.").foregroundStyle(.secondary) }
-                    ForEach(store.pet.trophies,id:\.self) { Label($0,systemImage:"trophy.fill").foregroundStyle(.primary) }
+                    let earned = store.pet.trophyIDs
+                    let catalog = Pet.trophyCatalog.filter { $0.id != "legacy" || earned.contains("legacy") }
+                    Text("\(catalog.filter { earned.contains($0.id) }.count) of \(catalog.count) earned")
+                        .accessibilityIdentifier("trophyProgress")
+                    ForEach(catalog.filter { earned.contains($0.id) }, id: \.id) { trophy in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label(trophy.title, systemImage: "trophy.fill").foregroundStyle(.primary)
+                            Text(trophy.detail).font(.caption).foregroundStyle(.secondary)
+                        }.accessibilityIdentifier("trophy-\(trophy.id)")
+                    }
+                    DisclosureGroup("More to discover") {
+                        ForEach(catalog.filter { !earned.contains($0.id) }, id: \.id) { trophy in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Label(trophy.title, systemImage: "trophy").foregroundStyle(.secondary)
+                                Text(trophy.detail).font(.caption).foregroundStyle(.secondary)
+                            }.accessibilityIdentifier("lockedTrophy-\(trophy.id)")
+                        }
+                    }.accessibilityIdentifier("lockedTrophies")
                 }
                 Section("Today's companion") { LabeledContent("Level",value:String(store.pet.level)); LabeledContent("Interactions",value:String(store.pet.interactions)); LabeledContent("Streak",value:"\(store.pet.streak) days") }
                 Section("Memories") {

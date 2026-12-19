@@ -206,6 +206,7 @@ struct ExpeditionRun: Codable {
     var supplies = startingSupplies
     var carried: [ExpeditionFind] = []
     var lastFind: ExpeditionFind?
+    var narrative: String? = nil
 
     var nextStop: ExpeditionStop? {
         let stops = trail.stops
@@ -287,6 +288,33 @@ struct ExpeditionProgress: Codable {
     }
 }
 
+enum PalDifficulty: String, CaseIterable, Codable, Identifiable {
+    case relaxed, balanced, adventurous, expert
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+    var supplies: Int {
+        switch self { case .relaxed: 7; case .balanced: 6; case .adventurous: 5; case .expert: 4 }
+    }
+    var careRate: Double {
+        switch self { case .relaxed: 0.65; case .balanced: 1; case .adventurous: 1.25; case .expert: 1.55 }
+    }
+    var detail: String {
+        switch self {
+        case .relaxed: "Extra supplies and slower care changes."
+        case .balanced: "The original supply and care balance."
+        case .adventurous: "A smaller pack and more frequent care."
+        case .expert: "Plan detours carefully and pay closer attention to your pal."
+        }
+    }
+}
+
+struct OutfitPreset: Codable, Identifiable, Equatable {
+    var id = UUID()
+    let name: String
+    let skin: String
+    let accessory: String
+    let scene: String
+}
 struct Pet: Codable {
     var name = "Rocky"
     var happiness = 80.0, fullness = 70.0, energy = 100.0, cleanliness = 90.0, bond = 10.0
@@ -298,35 +326,116 @@ struct Pet: Codable {
     var journal: [JournalEntry] = []
     // The optional key keeps original v1 JSON saves readable without migration.
     var expeditions: ExpeditionProgress?
+    var difficulty: PalDifficulty? = nil
+    var effectiveDifficulty: PalDifficulty { difficulty ?? .balanced }
+    @discardableResult mutating func setDifficulty(_ value: PalDifficulty) -> Bool {
+        guard !sleeping, expeditions?.active == nil else { return false }
+        difficulty = value
+        return true
+    }
+    var lastNarratives: [String: String]? = nil
+    // Additive, persisted per-action reward cooldown; absent in historical saves.
+    var lastCareRewards: [String: Date]? = nil
+    static let careRewardInterval: TimeInterval = 30
+    var outfits: [OutfitPreset]? = nil
+    @discardableResult mutating func saveOutfit(named name: String) -> Bool {
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        var saved = outfits ?? []
+        guard !sleeping, !clean.isEmpty, saved.count < 12 else { return false }
+        saved.append(OutfitPreset(name: clean, skin: skin, accessory: accessory, scene: scene))
+        outfits = saved
+        return true
+    }
+    @discardableResult mutating func applyOutfit(_ id: UUID) -> Bool {
+        guard !sleeping, let outfit = outfits?.first(where: { $0.id == id }) else { return false }
+        // A saved look only contains styles this pet previously selected.
+        skin = outfit.skin; accessory = outfit.accessory; scene = outfit.scene
+        return true
+    }
+    @discardableResult mutating func deleteOutfit(_ id: UUID) -> Bool {
+        guard !sleeping, var saved = outfits, saved.contains(where: { $0.id == id }) else { return false }
+        saved.removeAll { $0.id == id }; outfits = saved
+        return true
+    }
+
     var lastExpeditionFind: ExpeditionFind? { expeditions?.lastFind }
     var habitatFind: ExpeditionFind? { expeditions?.displayedFind ?? lastExpeditionFind }
     var neededXP: Int { 30 + level * 20 }
     var age: Int { max(0, Calendar.current.dateComponents([.day], from: created, to: Date()).day ?? 0) }
-    var interactions: Int { counts.values.reduce(0,+) }
-    var trophies: [String] {
-        var a: [String] = []
-        if interactions > 0 { a.append("First hello") }
-        if counts["Feed", default: 0] >= 10 { a.append("Rock chef") }
-        if counts["Polish", default: 0] >= 10 { a.append("Shining star") }
-        if bond >= 90 { a.append("Best friends") }
-        if level >= 5 { a.append("Growing up") }
-        if wins >= 5 { a.append("Game champion") }
-        if streak >= 7 { a.append("One week together") }
-        if !(expeditions?.finds.isEmpty ?? true) { a.append("First field find") }
-        if expeditions?.finishedTrails.count == ExpeditionTrail.allCases.count { a.append("Trail friend") }
-        if expeditions?.finds.count == ExpeditionFind.allCases.count { a.append("Full field cabinet") }
-        if ExpeditionTrail.allCases.allSatisfy({ expeditions?.stamps(for: $0).count == TrailStamp.allCases.count }) {
-            a.append("Field notebook complete")
+    var interactions: Int {
+        counts.values.reduce(0) { total, value in
+            let (next, overflow) = total.addingReportingOverflow(max(0, value))
+            return overflow ? Int.max : next
         }
-        return a
+    }
+    // Optional stable identifiers: existing V1 and earlier V2 saves decode unchanged.
+    var earnedTrophies: Set<String>? = nil
+
+    static let trophyCatalog: [(id: String, title: String, detail: String)] = [
+        ("hello", "First hello", "Share your first care interaction."),
+        ("chef", "Rock chef", "Offer ten snacks."),
+        ("polish", "Shining star", "Polish your pal ten times."),
+        ("conversation", "Quiet conversations", "Talk with your pal ten times."),
+        ("tunes", "Music together", "Share ten tunes."),
+        ("walks", "Walking buddies", "Take ten walks together."),
+        ("trusted", "Trusted friend", "Reach a bond of 50."),
+        ("best", "Best friends", "Reach a bond of 90."),
+        ("growth", "Growing up", "Reach level 5."),
+        ("seasoned", "Seasoned companion", "Reach level 10."),
+        ("veteran", "A life together", "Reach level 20."),
+        ("week", "One week together", "Reach a seven-day visit streak."),
+        ("month", "Month of memories", "Spend 30 days together."),
+        ("year", "A year of friendship", "Spend 365 days together."),
+        ("hundred", "Little moments", "Share 100 care interactions."),
+        ("fiveHundred", "Faithful companions", "Share 500 care interactions."),
+        ("firstFind", "First field find", "Bring home your first specimen."),
+        ("firstTrail", "First trail complete", "Complete any outing."),
+        ("halfCabinet", "Curious collector", "Collect six different specimens."),
+        ("trailFriend", "Trail friend", "Complete all three trails."),
+        ("fullCabinet", "Full field cabinet", "Collect all twelve specimens."),
+        ("threeStamps", "Field notes", "Earn three different trail stamps."),
+        ("sixStamps", "Explorer's notebook", "Earn six different trail stamps."),
+        ("allStamps", "Field notebook complete", "Earn all nine trail stamps."),
+        ("legacy", "Classic companion", "A special achievement carried forward from the original edition.")
+    ]
+    func eligibleTrophies(at now: Date = Date()) -> Set<String> {
+        var result = Set<String>()
+        func award(_ id: String, _ condition: Bool) { if condition { result.insert(id) } }
+        let days = max(0, Calendar.current.dateComponents([.day], from: created, to: now).day ?? 0)
+        let finds = expeditions?.finds.count ?? 0
+        let trails = expeditions?.finishedTrails.count ?? 0
+        let stamps = ExpeditionTrail.allCases.reduce(0) { $0 + (expeditions?.stamps(for: $1).count ?? 0) }
+        award("hello", interactions > 0)
+        award("chef", counts["Feed", default: 0] >= 10)
+        award("polish", counts["Polish", default: 0] >= 10)
+        award("conversation", counts["Talk", default: 0] >= 10)
+        award("tunes", counts["Music", default: 0] >= 10)
+        award("walks", counts["Walk", default: 0] >= 10)
+        award("trusted", bond >= 50); award("best", bond >= 90)
+        award("growth", level >= 5); award("seasoned", level >= 10); award("veteran", level >= 20)
+        award("week", streak >= 7); award("month", days >= 30); award("year", days >= 365)
+        award("hundred", interactions >= 100); award("fiveHundred", interactions >= 500)
+        award("firstFind", finds >= 1); award("firstTrail", trails >= 1)
+        award("halfCabinet", finds >= 6); award("trailFriend", trails == ExpeditionTrail.allCases.count)
+        award("fullCabinet", finds == ExpeditionFind.allCases.count)
+        award("threeStamps", stamps >= 3); award("sixStamps", stamps >= 6); award("allStamps", stamps == 9)
+        award("legacy", wins >= 5)
+        return result
+    }
+    var trophyIDs: Set<String> { (earnedTrophies ?? []).union(eligibleTrophies()) }
+    var trophies: [String] { let ids = trophyIDs; return Self.trophyCatalog.filter { ids.contains($0.id) }.map(\.title) }
+    mutating func rememberTrophies(at now: Date = Date()) {
+        let earned = (earnedTrophies ?? []).union(eligibleTrophies(at: now))
+        if !earned.isEmpty { earnedTrophies = earned }
     }
     mutating func advance(to now: Date = Date()) {
         // A visit is a welcome, not a deadline. Absence is bounded, never
         // lowers bond, and cannot take a healthy pal below its care floors.
         let hours = min(6, max(0, now.timeIntervalSince(updated) / 3600))
+        let rateMultiplier = effectiveDifficulty.careRate
         guard hours > 0 else { return }
         func reduced(_ value: Double, at rate: Double, floor: Double) -> Double {
-            min(value, max(floor, value - hours * rate))
+            min(value, max(floor, value - hours * rate * rateMultiplier))
         }
         if sleeping {
             energy += hours * 120
@@ -341,10 +450,12 @@ struct Pet: Codable {
         updated = now
     }
     mutating func visit(_ now: Date = Date()) {
+        rememberTrophies(at: now)
         advance(to: now)
         let c = Calendar.current
         let days = c.dateComponents([.day], from: c.startOfDay(for: lastVisit), to: c.startOfDay(for: now)).day ?? 0
-        if days > 0 { streak = days == 1 ? streak + 1 : 1; lastVisit = now }
+        if days > 0 { streak = days == 1 ? (streak == Int.max ? Int.max : streak + 1) : 1; lastVisit = now }
+        rememberTrophies(at: now)
     }
     mutating func clamp() {
         happiness = min(100,max(0,happiness)); fullness = min(100,max(0,fullness))
@@ -361,64 +472,120 @@ struct Pet: Codable {
     // Familiarity changes the words, not the rewards or care requirements.
     func greeting(after now: Date = Date()) -> String {
         if sleeping { return "Shh… dreaming of little adventures." }
+        let calendar = Calendar.current
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: lastVisit),
+                                           to: calendar.startOfDay(for: now)).day ?? 0
+        if days > 0 && interactions > 0 {
+            // Welcome a returning friend without guilt, deadlines or rewards.
+            switch scene {
+            case "Beach": return "A little sea air and a familiar friend. Perfect."
+            case "Space": return "Even among the stars, I'm glad you're here."
+            default: return "A lovely day to sit together for a while."
+            }
+        }
         if bond >= 60 { return "There you are, my favorite traveling companion." }
-        if Calendar.current.isDate(lastVisit, inSameDayAs: now), interactions > 0 {
+        if days == 0 && interactions > 0 {
             return "A little more time together sounds lovely."
         }
         return "Hello, friend!"
     }
 
-    private func palLine(_ action: Care, snack: Snack? = nil) -> String {
-        let lines: [String]
+    private mutating func palLine(_ action: Care, snack: Snack? = nil) -> String {
+        var lines: [String]
         switch action {
         case .feed:
-            lines = ["Yum! \(snack?.id ?? "A snack")!", "A little crunch goes a long way.", "A very fine snack indeed."]
+            lines = ["Yum! \(snack?.id ?? "A snack")!", "A little crunch goes a long way.", "A very fine snack indeed.",
+                     "That was exactly what I fancied.", "The best meals are shared.", "A happy pebble has a full little tummy.",
+                     "Saving the last crumb for later. Maybe.", "You always know what to bring."]
         case .pet:
-            if sleeping { lines = ["Zzz… cozy.", "Mmm. Safe and sound.", "Dreaming of sunny rocks."] }
-            else if bond >= 60 { lines = ["My favorite human.", "Best part of my day.", "You make this little rock feel big."] }
-            else { lines = ["You're my favorite human.", "A little pat, a big smile.", "That's the spot!"] }
+            lines = ["You're my favorite human.", "A little pat, a big smile.", "That's the spot!", "I feel a little warmer now.",
+                     "A small moment can mean a great deal.", "Sometimes quiet company is the nicest company.",
+                     "If a pebble could hug, I'd hug you back.", "Here's a little rock-sized smile."]
+            if bond >= 60 { lines += ["My favorite human.", "Best part of my day.", "You make this little rock feel big.",
+                                      "We've made quite a collection of memories.", "Home is wherever we sit together."] }
         case .polish:
-            lines = ["Look at me sparkle!", "Shiny enough to catch the sun.", "A pebble can have a good hair day too."]
+            lines = ["Look at me sparkle!", "Shiny enough to catch the sun.", "A pebble can have a good hair day too.",
+                     "Even the little flecks are shining.", "I feel fresh as a river stone.", "Now I can see the light dancing.",
+                     "A little care makes a world of difference.", "Who needs a mirror when you're a pebble?"]
         case .sleep:
-            lines = sleeping ? ["Sweet dreams…", "Off to the land of soft moss.", "Goodnight, my friend."] :
-                ["Good morning!", "What a lovely rest.", "Ready to rock again."]
+            lines = sleeping ? ["Sweet dreams…", "Off to the land of soft moss.", "Goodnight, my friend.",
+                                 "I'll dream of our next adventure.", "The world can wait a little.", "See you on the sunny side of sleep."] :
+                ["Good morning!", "What a lovely rest.", "Ready to rock again.", "I had a dream about a very large moon.",
+                 "Let's make today a little adventure.", "Rested, refreshed, and still very much a rock."]
         case .talk:
+            lines = ["Rock on!", "I'm listening.", "Life is pretty solid.", "What's the smallest good thing about today?",
+                     "Have you ever watched the shadows move across a stone?", "We don't have to do anything special to have a nice day.",
+                     "I wonder what the next bend in the path will bring.", "Every little moment counts."]
             if let find = habitatFind {
-                lines = ["Remember finding \(find.name.lowercased())? I do.", "Let's make another little memory.", "I'm listening."]
-            } else if scene == "Beach" {
-                lines = ["The waves have stories too.", "I'm listening.", "Life is pretty solid."]
-            } else if scene == "Space" {
-                lines = ["Even the stars look like tiny pebbles.", "I'm listening.", "Do you think the moon misses its rocks?"]
-            } else {
-                lines = ["Rock on!", "I'm listening.", "Life is pretty solid."]
+                lines += ["Remember finding \(find.name.lowercased())? I do.", "Let's make another little memory.",
+                          "Our \(find.name.lowercased()) has quite a story."]
             }
+            if let trip = expeditions?.active, let stop = trip.nextStop {
+                lines += ["I wonder what we'll find at \(stop.name.lowercased()).", "I'm glad you're exploring \(trip.trail.title) with me."]
+            } else if scene == "Beach" { lines += ["The waves have stories too.", "Each tide leaves a different surprise."] }
+            else if scene == "Space" { lines += ["Even the stars look like tiny pebbles.", "Do you think the moon misses its rocks?"] }
+            else { lines += ["I like the quiet sound of a meadow.", "The little flowers look especially brave today."] }
         case .walk:
-            lines = ["That was a lovely walk!", "The little things are the best things.", "A new view with my favorite friend."]
+            lines = ["That was a lovely walk!", "The little things are the best things.", "A new view with my favorite friend.",
+                     "The world is bigger than a pebble.", "I think I spotted a new shade of green.",
+                     "A little farther, a little closer.", "Let's remember that little path."]
         case .music:
-            lines = ["Rock and roll!", "That melody feels like home.", "A tune for two."]
+            lines = ["Rock and roll!", "That melody feels like home.", "A tune for two.", "Music makes the quiet feel alive.",
+                     "If I had feet, I'd be dancing.", "That little phrase is my favorite.", "Let's listen together awhile."]
         }
-        return lines[max(0, counts[action.rawValue, default: 0]) % lines.count]
+        if action != .sleep, let trip = expeditions?.active {
+            lines.append("A little moment together on \(trip.trail.title).")
+        }
+        let previous = lastNarratives?[action.rawValue]
+        let choices = lines.filter { $0 != previous }
+        let result = choices.randomElement() ?? lines[0]
+        var history = lastNarratives ?? [:]
+        history[action.rawValue] = result
+        lastNarratives = history
+        return result
     }
 
-    mutating func care(_ action: Care, snack: Snack? = nil) -> String {
-        advance()
-        if sleeping && action != .sleep && action != .pet { return "Zzz… wake me later." }
+    func canCare(_ action: Care, snack: Snack? = nil) -> Bool {
+        if sleeping { return action == .sleep }
+        if action == .walk && energy < 15 { return false }
+        if action == .music && energy < 5 { return false }
+        if action == .feed { return snack.map { level >= $0.level } ?? false }
+        return true
+    }
+
+    mutating func care(_ action: Care, snack: Snack? = nil, at now: Date = Date()) -> String {
+        advance(to: now)
+        if sleeping && action != .sleep { return "Zzz… wake me later." }
         if action == .walk && energy < 15 { return "Too tired for a walk. Nap time?" }
         if action == .music && energy < 5 { return "A little rest first?" }
+        if action == .feed && !canCare(action, snack: snack) { return "That snack is not unlocked yet." }
+        let rewardReady = lastCareRewards?[action.rawValue].map { now.timeIntervalSince($0) >= Self.careRewardInterval } ?? true
+        // Immediate care remains responsive. Only progression rewards are paced.
+        var xpReward = 0
+        var bondReward = 0.0
         switch action {
         case .feed:
-            guard let snack, level >= snack.level else { return "That snack is not unlocked yet." }
-            fullness += Double(snack.fullness); happiness += Double(snack.happiness); energy += Double(snack.energy); cleanliness -= 3; bond += 2
-            reward(5 + snack.happiness / 5)
-        case .pet: happiness += sleeping ? 0 : 10; bond += sleeping ? 1 : 5; reward(4)
-        case .polish: cleanliness += 25; happiness += 8; bond += 3; reward(4)
-        case .sleep: sleeping.toggle(); if sleeping { reward(3) }
-        case .talk: happiness += 5; bond += 4; reward(3)
-        case .walk: energy -= 12; happiness += 10; bond += 4; fullness -= 5; reward(6)
-        case .music: happiness += 12; energy -= 5; bond += 3; reward(4)
+            guard let snack else { return "That snack is not unlocked yet." }
+            fullness += Double(snack.fullness); happiness += Double(snack.happiness); energy += Double(snack.energy); cleanliness -= 3
+            bondReward = 2; xpReward = 5 + snack.happiness / 5
+        case .pet: happiness += 10; bondReward = 5; xpReward = 4
+        case .polish: cleanliness += 25; happiness += 8; bondReward = 3; xpReward = 4
+        case .sleep: sleeping.toggle(); if sleeping { xpReward = 3 }
+        case .talk: happiness += 5; bondReward = 4; xpReward = 3
+        case .walk: energy -= 12; happiness += 10; fullness -= 5; bondReward = 4; xpReward = 6
+        case .music: happiness += 12; energy -= 5; bondReward = 3; xpReward = 4
         }
         let message = palLine(action, snack: snack)
-        counts[action.rawValue, default: 0] += 1; clamp(); record(message); return message
+        if rewardReady {
+            var rewards = lastCareRewards ?? [:]
+            rewards[action.rawValue] = now
+            lastCareRewards = rewards
+            bond += bondReward; reward(xpReward)
+            if counts[action.rawValue, default: 0] < Int.max { counts[action.rawValue, default: 0] += 1 }
+            record(message)
+        }
+        clamp(); rememberTrophies(at: now)
+        return message
     }
 }
 
@@ -427,45 +594,71 @@ extension Pet {
     @discardableResult
     mutating func startExpedition(_ trail: ExpeditionTrail) -> Bool {
         var progress = expeditions ?? ExpeditionProgress()
-        guard progress.active == nil else { return false }
-        progress.active = ExpeditionRun(trail: trail)
+        guard !sleeping, progress.active == nil else { return false }
+        var run = ExpeditionRun(trail: trail)
+        run.supplies = effectiveDifficulty.supplies
+        run.narrative = ["A new little adventure awaits on \(trail.title).", "Let's see what the path has in store.",
+                         "I'm glad we're exploring together.", "Perhaps there's a treasure around the bend."].randomElement()
+        progress.active = run
         expeditions = progress
+        rememberTrophies()
         return true
     }
 
     // A stale button from the previous stop must not act on the current one.
     @discardableResult
     mutating func takeExpeditionChoice(_ choiceID: String, runID: UUID, stopIndex: Int) -> Bool {
-        guard var progress = expeditions, var run = progress.active,
+        guard !sleeping, var progress = expeditions, var run = progress.active,
               run.id == runID, run.stopIndex == stopIndex,
               let stop = run.nextStop, let choice = stop.choices.first(where: { $0.id == choiceID }),
               run.canTake(choice) else { return false }
         run.supplies = min(ExpeditionRun.maxSupplies, run.supplies + choice.supplyChange)
         run.lastFind = choice.find
         if let find = choice.find { run.carried.append(find) }
+        if choice.supplyChange < 0 {
+            energy -= Double(-choice.supplyChange) * 1.5
+            fullness -= 1
+        } else if choice.supplyChange > 0 {
+            energy += Double(choice.supplyChange) * 3
+            fullness += Double(choice.supplyChange)
+        } else { energy -= 0.5 }
+        happiness += 1
+        clamp()
         run.stopIndex += 1
+        if let find = choice.find {
+            run.narrative = ["Look, \(find.name.lowercased())! A tiny treasure.", "I'll remember finding \(find.name.lowercased()) here.",
+                             "What a surprise! Let's keep it safe.", "Some things are worth the little detour."].randomElement()
+        } else if choice.supplyChange > 0 {
+            run.narrative = ["A little rest makes the whole walk sweeter.", "That's better. A fresh start for our next stop.",
+                             "I'm glad we took our time."].randomElement()
+        } else {
+            run.narrative = ["On we go, together.", "The path has so much to show us.", "A quiet little stretch of trail."].randomElement()
+        }
         if run.nextStop == nil {
             finishExpedition(run, progress: &progress, completed: true)
         } else {
             progress.active = run
         }
         expeditions = progress
+        rememberTrophies()
         return true
     }
 
     @discardableResult
     mutating func returnFromExpedition(runID: UUID) -> Bool {
-        guard var progress = expeditions, let run = progress.active, run.id == runID else { return false }
+        guard !sleeping, var progress = expeditions, let run = progress.active, run.id == runID else { return false }
         finishExpedition(run, progress: &progress, completed: false)
         expeditions = progress
+        rememberTrophies()
         return true
     }
 
     @discardableResult
     mutating func displaySpecimen(_ find: ExpeditionFind?) -> Bool {
-        guard var progress = expeditions, find.map({ progress.finds.contains($0) }) != false else { return false }
+        guard !sleeping, var progress = expeditions, find.map({ progress.finds.contains($0) }) != false else { return false }
         progress.displayedFind = find
         expeditions = progress
+        rememberTrophies()
         return true
     }
 
@@ -474,7 +667,7 @@ extension Pet {
     ) {
         let newFinds = run.carried.filter { progress.finds.insert($0).inserted }
         if let newest = newFinds.last { progress.lastFind = newest }
-        let earnedXP = newFinds.count * 4 + (completed ? 10 : 0)
+        let earnedXP = newFinds.count * 4 + (completed && !progress.finishedTrails.contains(run.trail) ? 10 : 0)
         progress.active = nil
         progress.report = ExpeditionReport(trail: run.trail, completed: completed,
                                            newFinds: newFinds, xp: earnedXP)
@@ -489,9 +682,9 @@ extension Pet {
             if !newStamps.isEmpty {
                 record("Notebook: " + newStamps.map(\.title).joined(separator: ", ") + " at \(run.trail.title).")
             }
-            progress.finishedTrails.insert(run.trail)
+            let firstCompletion = progress.finishedTrails.insert(run.trail).inserted
             happiness += 8
-            bond += 3
+            if firstCompletion || !newFinds.isEmpty || !newStamps.isEmpty { bond += 3 }
             clamp()
         }
         if !newFinds.isEmpty { record("Found " + newFinds.map(\.name).joined(separator: ", ") + " at \(run.trail.title).") }
@@ -506,6 +699,11 @@ enum PetPersistence {
         guard let pet = try? JSONDecoder().decode(Pet.self, from: data),
               pet.level > 0, pet.level <= 1_000_000, pet.xp >= 0, pet.xp < pet.neededXP,
               pet.expeditions?.isValid != false,
+              !pet.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              pet.streak >= 1, pet.wins >= 0, pet.games >= pet.wins,
+              pet.counts.values.allSatisfy({ $0 >= 0 }),
+              pet.lastCareRewards.map({ $0.count <= Care.allCases.count && $0.keys.allSatisfy { key in Care.allCases.contains { $0.rawValue == key } } && $0.values.allSatisfy { $0.timeIntervalSinceReferenceDate.isFinite } }) != false,
+              pet.outfits.map({ $0.count <= 12 && Set($0.map(\.id)).count == $0.count && $0.allSatisfy { !$0.name.isEmpty && $0.name.count <= 30 } }) != false,
               [pet.happiness, pet.fullness, pet.energy, pet.cleanliness, pet.bond]
                 .allSatisfy({ $0.isFinite && (0...100).contains($0) }) else { return nil }
         return pet
@@ -520,12 +718,14 @@ enum PetPersistence {
         return (Pet(), false, fm.fileExists(atPath: url.path) || fm.fileExists(atPath: backup(url).path))
     }
     static func save(_ pet: Pet, to url: URL) throws {
+        let data = try JSONEncoder().encode(pet)
+        guard validatedPet(in: data) != nil else { throw CocoaError(.coderInvalidValue) }
         let fm = FileManager.default
         try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let previous = try? Data(contentsOf: url), validatedPet(in: previous) != nil {
             try previous.write(to: backup(url), options: .atomic)
         }
-        try JSONEncoder().encode(pet).write(to: url, options: .atomic)
+        try data.write(to: url, options: .atomic)
     }
     static func reset(at url: URL) throws {
         let fm = FileManager.default

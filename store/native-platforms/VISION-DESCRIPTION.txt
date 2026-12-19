@@ -1,0 +1,7 @@
+Meet your little pebble companion in your space.
+
+Pebble Pal is an offline virtual pet with a native Apple Vision Pro experience. Feed and polish your pebble, talk to your pebble, let it rest, discover skins and check its journal as it grows.
+
+Open a spatial habitat in its own movable three-dimensional volume, or care for your pebble in the control window. Choose Meadow, Beach or Space and interact using gaze and pinch or accessible on-screen controls.
+
+Your pet is saved locally. There are no accounts, advertisements, subscriptions, in-app purchases or required network services. Pets are separate on each device in this version.

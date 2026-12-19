@@ -4,17 +4,22 @@ struct ExpeditionView: View {
     @EnvironmentObject private var store: PetStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingCabinet = false
+    @State private var showingNearby = false
     @State private var shownHint: String?
     private var progress: ExpeditionProgress { store.pet.expeditions ?? ExpeditionProgress() }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if let run = progress.active, let stop = run.nextStop {
+                if store.pet.sleeping {
+                    Label("Your pal is asleep. Wake your pal on My Pal to continue.", systemImage: "moon.stars.fill")
+                        .font(.headline).accessibilityIdentifier("outingSleepPaused")
+                } else if let run = progress.active, let stop = run.nextStop {
                     activeTrail(run, stop)
                 } else {
                     if let report = progress.report { recap(report) }
                     trailPicker
+                    Button { showingNearby = true } label: { Label("Nearby pals", systemImage: "person.2") }.buttonStyle(.bordered).accessibilityIdentifier("nearbyPals")
                     notebook
                 }
                 cabinetButton
@@ -27,7 +32,7 @@ struct ExpeditionView: View {
         .navigationTitle("Expeditions")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let run = progress.active, run.nextStop != nil {
+            if !store.pet.sleeping, let run = progress.active, run.nextStop != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         let key = hintKey(run)
@@ -40,6 +45,7 @@ struct ExpeditionView: View {
             }
         }
         .sheet(isPresented: $showingCabinet) { cabinet }
+        .sheet(isPresented: $showingNearby) { NearbyView(pal: NearbyPal(store.pet)) }
     }
 
     private var trailPicker: some View {
@@ -47,16 +53,12 @@ struct ExpeditionView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Pick a trail").font(.title2.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
-                Text("Find something to bring home. No timer.")
+                Text("Find something to bring home. \(store.pet.effectiveDifficulty.title) difficulty · \(store.pet.effectiveDifficulty.supplies) supplies. No timer.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(ExpeditionTrail.allCases) { trail in
                 Button {
-                    if store.pet.startExpedition(trail) {
-                        store.message = "Off to \(trail.title)!"
-                        store.playCue(.trail)
-                        store.save()
-                    }
+                    store.beginOuting(trail)
                 } label: {
                     HStack(spacing: 14) {
                         TrailPlate(trail: trail)
@@ -148,7 +150,7 @@ struct ExpeditionView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
             }
-            TrailPlate(trail: run.trail)
+            TrailPlate(trail: run.trail, stopIndex: run.stopIndex)
                 .frame(height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
 
@@ -166,6 +168,7 @@ struct ExpeditionView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("expeditionNewFind")
             }
+            if let narrative = run.narrative { Text(narrative).font(.subheadline).italic().accessibilityIdentifier("trailNarrative") }
             VStack(alignment: .leading, spacing: 4) {
                 Text(stop.name).font(.title3.weight(.bold))
                     .accessibilityAddTraits(.isHeader)
@@ -195,12 +198,7 @@ struct ExpeditionView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Button {
-                if store.pet.returnFromExpedition(runID: run.id) {
-                    store.message = "Home again."
-                    let found = store.pet.expeditions?.report?.newFinds.isEmpty == false
-                    store.playCue(found ? .keepsake : .trail)
-                    store.save()
-                }
+                store.endOuting(run)
             } label: {
                 Label(run.carried.isEmpty ? "Head home" : "Head home with finds", systemImage: "house")
                     .frame(minHeight: 44)
@@ -243,17 +241,7 @@ struct ExpeditionView: View {
         let available = run.canTake(choice)
         let highlighted = choice.find != nil && available
         return Button {
-            let hadFind = choice.find.map { progress.finds.contains($0) || run.carried.contains($0) } ?? false
-            if store.pet.takeExpeditionChoice(choice.id, runID: run.id, stopIndex: run.stopIndex) {
-                if let report = store.pet.expeditions?.report, store.pet.expeditions?.active == nil {
-                    store.message = report.newFinds.isEmpty ? "Home from \(run.trail.title)." : "New finds in the field cabinet!"
-                    store.playCue(report.newFinds.isEmpty ? .trail : .keepsake)
-                } else {
-                    store.playCue(choice.find != nil && !hadFind ? .discovery : .walk,
-                                  variant: run.stopIndex)
-                }
-                store.save()
-            }
+            store.chooseOuting(choice, run: run)
         } label: {
             HStack(spacing: 12) {
                 if let find = choice.find {
@@ -356,7 +344,7 @@ struct ExpeditionView: View {
                         Button("Show latest discovery instead") {
                             if store.pet.displaySpecimen(nil) { store.save() }
                         }
-                        .accessibilityIdentifier("displayLatestFind")
+                        .accessibilityIdentifier("displayLatestFind").disabled(store.pet.sleeping)
                     }
                 }
                 ForEach(ExpeditionTrail.allCases) { trail in
@@ -383,7 +371,7 @@ struct ExpeditionView: View {
                                     Label(progress.displayedFind == find ? "Displayed at home" : "Display at home",
                                           systemImage: progress.displayedFind == find ? "pin.fill" : "pin")
                                 }
-                                .disabled(progress.displayedFind == find)
+                                .disabled(progress.displayedFind == find || store.pet.sleeping)
                                 .accessibilityIdentifier("displaySpecimen-\(find.rawValue)")
                             } else {
                                 Label("Not yet found", systemImage: "lock")
@@ -428,8 +416,9 @@ struct ExpeditionView: View {
 
 
 /// Small, original field-guide illustrations: one distinct scene per trail.
-private struct TrailPlate: View {
+struct TrailPlate: View {
     let trail: ExpeditionTrail
+    var stopIndex: Int? = nil
 
     private func tone(_ r: Double, _ g: Double, _ b: Double) -> Color {
         Color(red: r, green: g, blue: b)
@@ -519,6 +508,19 @@ private struct TrailPlate: View {
                 }
             }
 
+            // The route visibly advances: a warm marker and four waypoints move
+            // across the illustrated landscape as the current stop changes.
+            if let stopIndex {
+                for index in 0..<4 {
+                    let x = 0.16 + Double(index)*0.225
+                    let y = 0.82 - Double(index%2)*0.055
+                    let radius = min(w,h) * (index == stopIndex ? 0.034 : 0.017)
+                    let center = point(x,y)
+                    let marker = Path(ellipseIn: CGRect(x:center.x-radius,y:center.y-radius,width:2*radius,height:2*radius))
+                    context.fill(marker,with:.color(index <= stopIndex ? tone(1,0.85,0.47) : .white.opacity(0.6)))
+                    context.stroke(marker,with:.color(.black.opacity(0.45)),lineWidth:1)
+                }
+            }
             for k in 0..<210 {
                 let x = Double((k * 73) % 401) / 404
                 let y = Double((k * 157) % 383) / 386

@@ -45,12 +45,23 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(pet.exists)
         pet.tap()
         XCTAssertTrue(message.exists)
+        tapVisible(app.buttons["careMenu"], in: app)
         tapVisible(app.buttons["carePolish"], in: app)
         let sleep = app.buttons["careSleep"]
         tapVisible(sleep, in: app)
+        XCTAssertTrue(sleep.waitForExistence(timeout: 6))
         XCTAssertTrue(sleep.label.contains("Wake"))
+        XCTAssertFalse(app.buttons["petRock"].isEnabled)
+        for action in ["Feed", "Pet", "Polish", "Talk", "Walk", "Music"] {
+            XCTAssertFalse(app.buttons["care" + action].exists)
+        }
+        XCTAssertFalse(app.buttons["homeOuting"].exists)
+        XCTAssertFalse(app.buttons["careMenu"].exists)
+        XCTAssertFalse(app.buttons["Settings"].exists)
+        XCTAssertFalse(app.buttons["Rename"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Outings"].isHittable)
         sleep.tap()
-        XCTAssertTrue(sleep.label.contains("Sleep"))
+        XCTAssertTrue(app.buttons["careMenu"].waitForExistence(timeout: 6))
         app.tabBars.buttons["Style"].tap()
         XCTAssertTrue(app.navigationBars["Style"].exists)
         let hat = app.buttons["styleOption-Top Hat"]
@@ -188,6 +199,68 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertNotEqual(crystal.value as? String, "Selected")
     }
 #endif
+
+    func testOutingChangesMainCompanionAndReturnsHome() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Settings"].tap()
+        app.buttons["Reset pet"].firstMatch.tap()
+        app.buttons["Reset pet"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Pet Rocky"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Games with your pal"].exists)
+        app.tabBars.buttons["Outings"].tap()
+        tapVisible(app.buttons["expeditionTrail-cove"], in: app)
+        XCTAssertTrue(app.staticTexts["expeditionProgress"].waitForExistence(timeout: 6))
+        app.tabBars.buttons["My Pal"].tap()
+        let habitat = app.descendants(matching: .any)["homeHabitatContext"].firstMatch
+        XCTAssertTrue(habitat.waitForExistence(timeout: 6))
+        XCTAssertEqual(habitat.label, "Outing habitat: Driftwood Cove")
+        let context = app.staticTexts["homeExpeditionContext"]
+        XCTAssertTrue(context.waitForExistence(timeout: 6))
+        let progress = app.staticTexts["homeExpeditionProgress"]
+        XCTAssertTrue(progress.label.contains("Stop 1"))
+        capture(app, named: "Outing visibly changes main habitat")
+        tapVisible(app.descendants(matching: .any)["homeExpeditionActions"].firstMatch, in: app)
+        tapVisible(app.buttons["homeExpeditionChoice-shells"], in: app)
+        XCTAssertTrue(progress.label.contains("Stop 2"))
+        XCTAssertTrue(progress.label.contains("5 supplies"))
+        XCTAssertTrue(progress.label.contains("1 finds"))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(progress.waitForExistence(timeout: 8))
+        XCTAssertTrue(progress.label.contains("Stop 2"))
+        XCTAssertEqual(habitat.label, "Outing habitat: Driftwood Cove")
+        tapVisible(app.descendants(matching: .any)["homeExpeditionActions"].firstMatch, in: app)
+        tapVisible(app.buttons["homeExpeditionReturn"], in: app)
+        XCTAssertFalse(context.exists)
+        XCTAssertEqual(habitat.label, "Habitat: Meadow")
+        let keepsake = app.descendants(matching: .any)["homeKeepsake"].firstMatch
+        XCTAssertTrue(keepsake.waitForExistence(timeout: 6))
+        XCTAssertEqual(keepsake.label, "On display: Pearl shell")
+        app.tabBars.buttons["Journal"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["trophy-firstFind"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Game champion"].exists)
+        XCTAssertFalse(app.staticTexts["Games with your pal"].exists)
+    }
+
+    func testNearbyIsOptInAndDoesNotAlterPet() {
+        let app = XCUIApplication()
+        app.launch()
+        let pet = app.buttons["petRock"].firstMatch
+        XCTAssertTrue(pet.waitForExistence(timeout: 8))
+        let original = pet.label
+        app.tabBars.buttons["Outings"].tap()
+        tapVisible(app.buttons["nearbyPals"], in: app)
+        XCTAssertTrue(app.navigationBars["Nearby pals"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["nearbyHost"].exists && app.buttons["nearbyJoin"].exists)
+        XCTAssertFalse(app.buttons["End visit"].exists)
+        app.buttons["Done"].tap()
+        app.tabBars.buttons["My Pal"].tap()
+        XCTAssertEqual(pet.label, original)
+        app.terminate(); app.launch()
+        XCTAssertTrue(pet.waitForExistence(timeout: 8))
+        XCTAssertEqual(pet.label, original)
+    }
 
     private func openExpeditions(in app: XCUIApplication) {
         app.tabBars.buttons["Outings"].tap()

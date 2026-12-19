@@ -1,0 +1,2 @@
+# Original Pebble Pal soundtrack
+Three original, full-length instrumental arrangements composed and rendered specifically for Pebble Pal, with layered piano, harp, flute, bass, pads and brushed percussion timbres synthesized from original code. No third-party recordings, commercial songs, borrowed melodies, loops or sample libraries are used. The audio files are AAC stereo masters, not live acoustic performances. Source and score: scripts/generate-soundtrack.swift. The soundtrack is separate from brief care effects and respects the ambient music switch.

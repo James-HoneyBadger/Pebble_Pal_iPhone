@@ -1,11 +1,5 @@
-Pebble Pal 1.0 (build 2) is a native iPhone virtual pet game by James Temple.
-
-1. Physical-device demonstration: the owner has tested the app on an iPhone 17 Pro and approved its gameplay. A 90-second physical-device screen recording demonstrates care actions, mini-games, customization, journal entries, renaming, and reset.
-2. Purpose and audience: a casual, offline virtual pebble companion game for players who enjoy caring for a companion, collecting styles and playing simple mini-games.
-3. Setup and access: no login or setup is required. Launch the app, name your pet, use the care buttons and snack picker, play rock-paper-scissors or gem match in Play, customize your pet in Style, and view progress in Journal. Higher-level snacks and accessories unlock through gameplay. Settings include sound controls and reset.
-4. External services: none. The app uses native Apple frameworks and device-local storage. No third-party SDKs, analytics, advertisements or accounts.
-5. Features and content are consistent across regions.
-6. The app is not regulated. The original MIT license and upstream copyright notices are retained.
-7. No In-App Purchases or subscriptions. All functionality is included in the one-time purchase.
-
-No credentials are required. The app works without an internet connection.
+Pebble Pal 2.0 build 9 candidate. Solo play needs no login or network.
+iPhone: name your pal, pet, feed, polish, talk, sleep/wake, explore and resume outings, collect specimens and stamps, pin a keepsake, choose styles and view Journal. Settings include independent music and sound controls. No standalone mini-games. Nearby pals is in Outings when no solo outing is active. Two local devices may explicitly host/join, accept an invitation, exchange predefined gestures and alternate choices in a cooperative outing; both saves stay independent. Nearby uses iOS Local Network permission and encrypted local peer sessions; no developer server.
+Watch: pet, feed, polish with Crown or accessible button, nap/wake, talk and view My pal.
+Vision: use care controls, choose Meadow, Beach or Space and open the separate RealityKit habitat volume. Each device maintains its own local save. This is an update of the existing app; local pet and historical progress are preserved. Earlier build 8 passed in-place 1.1-to-2.0 simulator migration on all three targets; build 9 is undergoing new migration qualification.
+No ads, accounts, analytics, subscriptions or in-app purchases. Final qualification and current screenshots required before submission.
