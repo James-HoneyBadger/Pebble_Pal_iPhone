@@ -20,3 +20,12 @@ Check all native targets and simulator UI including sleeping controls and actual
 - Same-host macOS transport: six complete cooperative sessions agreed on route, supplies and specimens; both pets unchanged. Two distinct negative scenarios (declined invite and peer disconnect) passed on both ends; reproduce with bash scripts/test-nearby-negative.sh. This is not two-device iOS qualification.
 - Historical 1.0 build 2 was rebuilt from 48d6189, with a genuine model-generated fixture. Direct in-place skip-version simulator upgrade to build 9 is queued.
 - Signed export is gated on all automated final-qa gates and the direct 1.0 upgrade test. No upload, submission, production-device installation or public privacy-policy change has been made.
+
+## Completed automated gates (December 18, 2026, Central)
+- Final optimized audit: 418,011 checks, 100,000 randomized steps, zero failures; 874 legal full/partial routes. Protocol: 1,099 checks, 176 legal shared path steps.
+- Native UI: iPhone 7/7, Vision 1/1; all three Release simulator builds passed.
+- Genuine skip-version 1.0 (build 2) and 1.1 (build 3) iPhone upgrades to 2.0 (build 9), and 1.1 Watch and historical Vision simulator upgrades passed. No uninstall. Relaunch state verified. Synthetic historical fixtures also compare 20 fields and byte-exact original backups.
+- Signed local archives and exports passed. iPhone/Watch IPA SHA256 4a68737364758a411680acfa372d4d702fd93d7dce3a3a7c696273856378c571; Vision IPA SHA256 2783c93ecd103f88e1e9d5537030fb3834cd47ab95ce69989674787030608ac8. Codesign, privacy manifests, versions, identities, resource and Bonjour checks passed. Three AAC stereo tracks total 445.494 seconds.
+- Physical device QA: a locally signed build using existing separate com.jamestemple.pebblepal.qa2 (app source identical, Watch embed omitted) was built and verified. The production iPhone app was observed at 1.0 build 2 and QA app at 2.0 build 8; neither was modified. Installation awaits user coordination.
+- Public privacy/support page update prepared in isolated website clone (commit 4464cb2); not published, awaiting explicit approval.
+- Remaining gates: physical-device opt-in, permission denial, invitation/acceptance, shared outing, disconnect; physical large text/VoiceOver and Watch interaction; final live privacy/support and store metadata checks. A maximum-text/high-contrast iPhone 16e Simulator run has been launched separately. No App Store upload.
