@@ -785,12 +785,10 @@ struct RootView: View {
 }
 struct HomeView: View {
     @EnvironmentObject var store: PetStore
-    @State private var snacks = false
     @State private var rename = false
     @State private var draft = ""
     @State private var reset = false
     @State private var showVitals = false
-    @State private var showCare = false
     @State private var showHelp = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var p: Pet { store.pet }
@@ -825,16 +823,7 @@ struct HomeView: View {
                                 .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                         }.buttonStyle(.borderedProminent).accessibilityIdentifier("careSleep")
                     } else {
-                        Button { showCare = true } label: {
-                            HStack {
-                                Label("Care for your pal", systemImage: "heart.fill")
-                                    .font(.system(.headline, design: .serif))
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption)
-                            }
-                            .padding(14).frame(maxWidth: .infinity, minHeight: 48)
-                            .background(FieldGuide.panel(18))
-                        }.buttonStyle(.plain).accessibilityIdentifier("careMenu")
+                        careControls
                         if let trip = p.expeditions?.active, let stop = trip.nextStop { activeOutingCard(trip, stop) }
                     }
                     if store.storageError {
@@ -859,6 +848,7 @@ struct HomeView: View {
                         Menu {
                             Button("Rename") { draft = p.name; rename = true }
                             Button("Getting started") { showHelp = true }.accessibilityIdentifier("homeHelp")
+                            Button("Pal details") { showVitals = true }
                             Button(store.sound ? "Turn sound effects off" : "Turn sound effects on") { store.toggleSounds() }
                             Button(store.music ? "Turn ambient music off" : "Turn ambient music on") { store.toggleMusic() }
                             Menu {
@@ -888,106 +878,67 @@ struct HomeView: View {
                     Button("Reset pet",role:.destructive) { store.reset() }
                 }
                 .sheet(isPresented: $showHelp) { gettingStarted }
-                .sheet(isPresented: $showCare) { careSheet }
+                .sheet(isPresented: $showVitals) { vitalsSheet }
 
 
         }
     }
-    private var careSheet: some View {
+    private var careControls: some View {
+        LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 78), spacing: 8)], spacing: 8) {
+            Menu {
+                ForEach(Snack.all) { snack in
+                    Button(snack.id) { store.act(.feed, snack: snack) }
+                        .disabled(p.level < snack.level)
+                }
+            } label: { careControlLabel("Feed", icon: Care.feed.icon) }
+            .accessibilityIdentifier("careFeed")
+            Button { store.act(.polish) } label: { careControlLabel("Polish", icon: Care.polish.icon) }
+                .accessibilityIdentifier("carePolish")
+            Button { store.act(.sleep) } label: { careControlLabel("Sleep", icon: Care.sleep.icon) }
+                .accessibilityIdentifier("careSleep")
+            Menu {
+                ForEach([Care.talk, .walk, .music], id: \.self) { action in
+                    Button { store.act(action) } label: { Label(action == .music ? "Play a tune" : action.rawValue, systemImage: action.icon) }
+                        .accessibilityIdentifier("care" + action.rawValue)
+                }
+            } label: { careControlLabel("More", icon: "ellipsis") }
+            .accessibilityIdentifier("careMore")
+        }
+        .buttonStyle(.bordered)
+        .tint(FieldGuide.moss)
+    }
+
+    private func careControlLabel(_ title: String, icon: String) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon).font(.body.weight(.semibold)).accessibilityHidden(true)
+            Text(title).font(.subheadline.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .accessibilityLabel(title)
+    }
+
+    private var vitalsSheet: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FieldGuide.label("Spend time together")
-                        Text(careSuggestion).font(.subheadline).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        LazyVGrid(columns: careColumns, spacing: 9) {
-                            ForEach(Care.allCases, id: \.self) { action in
-                                Button {
-                                    if action == .feed { snacks = true } else { store.act(action); if store.pet.sleeping { showCare = false } }
-                                } label: {
-                                    careTile(action)
-                                }
-                                .buttonStyle(PebbleTouchStyle())
-                                .disabled(p.sleeping && action != .sleep)
-                                .opacity(p.sleeping && action != .sleep ? 0.48 : 1)
-                                .accessibilityIdentifier("care\(action.rawValue)")
-                            }
-                        }
+                VStack(spacing: 14) {
+                    stat("Happiness", "face.smiling", p.happiness, .orange)
+                    stat("Fullness", "fork.knife", p.fullness, .green)
+                    stat("Energy", "bolt.fill", p.energy, .blue)
+                    stat("Cleanliness", "sparkles", p.cleanliness, .purple)
+                    stat("Bond", "heart.fill", p.bond, .pink)
+                    ProgressView(value: Double(p.xp), total: Double(p.neededXP)) {
+                        Text("\(p.xp) / \(p.neededXP) XP")
                     }
-                    DisclosureGroup(isExpanded: $showVitals) {
-                        VStack(spacing: 11) {
-                            stat("Happiness", "face.smiling", p.happiness, .orange)
-                            stat("Fullness", "fork.knife", p.fullness, .green)
-                            stat("Energy", "bolt.fill", p.energy, .blue)
-                            stat("Cleanliness", "sparkles", p.cleanliness, .purple)
-                            stat("Bond", "heart.fill", p.bond, .pink)
-                            ProgressView(value: Double(p.xp), total: Double(p.neededXP)) {
-                                Text("\(p.xp) / \(p.neededXP) XP")
-                            }
-                            Text("\(p.streak) day streak").font(.subheadline).foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }.padding(.top, 12)
-                    } label: {
-                        Label("How your pal is doing", systemImage: "heart.text.clipboard")
-                            .font(.system(.headline, design: .serif))
-                    }
-                    .padding(15)
-                    .background(FieldGuide.panel(18))
-                    .accessibilityIdentifier("petVitals")
-
-                }.padding(16).frame(maxWidth: 610).frame(maxWidth: .infinity)
-            }.background(FieldGuide.paper.ignoresSafeArea())
-                .navigationTitle("Care")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCare = false } } }
-        }
-                .sheet(isPresented:$snacks) {
-                    NavigationStack {
-                        List(Snack.all) { snack in
-                            Button { store.act(.feed,snack:snack); snacks = false } label: {
-                                HStack { Text(snack.id); Spacer(); Text(p.level >= snack.level ? "+\(snack.fullness) fullness" : "Level \(snack.level)").foregroundStyle(.secondary) }
-                            }.disabled(p.level < snack.level)
-                        }.navigationTitle("Choose a snack").toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { snacks = false } } }
-                    }.presentationDetents([.medium,.large])
+                    Text("\(p.streak) day streak").foregroundStyle(.secondary)
                 }
+                .padding(20)
+            }
+            .navigationTitle("Pal details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showVitals = false } } }
+        }
     }
 
-    private func careTile(_ action: Care) -> some View {
-        let color: Color = switch action {
-        case .feed: Color(red: 0.58, green: 0.35, blue: 0.17)
-        case .pet: Color(red: 0.57, green: 0.26, blue: 0.39)
-        case .polish: Color(red: 0.30, green: 0.42, blue: 0.31)
-        case .sleep: Color(red: 0.35, green: 0.35, blue: 0.60)
-        case .talk: Color(red: 0.23, green: 0.42, blue: 0.55)
-        case .walk: FieldGuide.moss
-        case .music: Color(red: 0.58, green: 0.30, blue: 0.20)
-        }
-        let label = action == .sleep && p.sleeping ? "Wake" : action == .music ? "Tune" : action.rawValue
-        return HStack(spacing: 6) {
-            Image(systemName: action.icon)
-                .font(.system(size: 13, weight: .semibold))
-                .symbolRenderingMode(.hierarchical)
-                .frame(width: 24, height: 26)
-                .foregroundStyle(color)
-                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
-            Text(label)
-                .font(.subheadline.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(FieldGuide.panel(15))
-        .accessibilityLabel(action == .music ? "Play a tune" : label)
-    }
-
-    private var careColumns: [GridItem] {
-        typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 105), spacing: 9)]
-    }
     @ViewBuilder private var fieldNotesLabel: some View {
         let label = Text("Level \(p.level) · \(p.age) days together").font(.caption)
             .foregroundStyle(.secondary)

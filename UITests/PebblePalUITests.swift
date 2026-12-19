@@ -46,7 +46,9 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(pet.exists)
         pet.tap()
         XCTAssertTrue(message.exists)
-        tapVisible(app.buttons["careMenu"], in: app)
+        tapVisible(app.buttons["careFeed"], in: app)
+        app.buttons["Pebbles"].tap()
+        XCTAssertTrue(app.buttons["petRock"].exists)
         tapVisible(app.buttons["carePolish"], in: app)
         let sleep = app.buttons["careSleep"]
         tapVisible(sleep, in: app)
@@ -57,12 +59,12 @@ final class PebblePalUITests: XCTestCase {
             XCTAssertFalse(app.buttons["care" + action].exists)
         }
         XCTAssertFalse(app.buttons["homeOuting"].exists)
-        XCTAssertFalse(app.buttons["careMenu"].exists)
+        XCTAssertFalse(app.buttons["careMore"].exists)
         XCTAssertFalse(app.buttons["Settings"].exists)
         XCTAssertFalse(app.buttons["Rename"].exists)
         XCTAssertFalse(app.tabBars.buttons["Outings"].isHittable)
         sleep.tap()
-        XCTAssertTrue(app.buttons["careMenu"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["carePolish"].waitForExistence(timeout: 6))
         app.tabBars.buttons["Style"].tap()
         XCTAssertTrue(app.navigationBars["Style"].exists)
         let hat = app.buttons["styleOption-Top Hat"]
