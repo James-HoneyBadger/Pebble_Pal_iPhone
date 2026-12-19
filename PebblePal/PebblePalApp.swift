@@ -798,59 +798,26 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-#if DEBUG
-                            fieldNotesLabel
-#endif
-                            Spacer(minLength: 8)
-                            if !p.sleeping {
-                            Button { showHelp = true } label: {
-                                Image(systemName: "questionmark.circle")
-                                    .accessibilityLabel("Getting started")
-                                    .font(.subheadline.weight(.medium))
-                                    .frame(minHeight: 44)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(FieldGuide.moss)
-                            .accessibilityIdentifier("homeHelp")
+                    HabitatCard(pet: p, act: { store.act(.pet) }, reaction: store.reaction)
+                    HStack {
+                        Group {
+                            if typeSize.isAccessibilitySize {
+                                Text(store.message).fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                Text(store.message).lineLimit(2)
                             }
                         }
-                        Text(p.name).font(.system(.largeTitle, design: .serif, weight: .bold))
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Level \(p.level) · \(p.age) days together")
-                            .foregroundStyle(.secondary)
+                        .font(.system(.body, design: .serif))
+                        .accessibilityIdentifier("petMessage")
+                        Spacer(minLength: 0)
                     }
-                    VStack(alignment: .leading, spacing: 12) {
-                        HabitatCard(pet: p, act: { store.act(.pet) }, reaction: store.reaction)
-                        HStack(alignment: .top, spacing: 9) {
-                            Image(systemName: p.sleeping ? "moon.stars.fill" : "quote.opening")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(FieldGuide.moss)
-                                .padding(.top, 4)
-                                .accessibilityHidden(true)
-                            Group {
-                                if typeSize.isAccessibilitySize {
-                                    Text(store.message).fixedSize(horizontal: false, vertical: true)
-                                } else {
-                                    Text(store.message).lineLimit(2, reservesSpace: true)
-                                }
-                            }
-                            .font(.system(.body, design: .serif))
-                            .accessibilityIdentifier("petMessage")
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 5)
-                    }
-                    .padding(9)
-                    .background(FieldGuide.panel())
+                    fieldNotesLabel
                     if p.sleeping {
                         Label(p.expeditions?.active == nil ? "Your pal is asleep." : "Outing paused while your pal sleeps.", systemImage: "moon.stars.fill")
                             .font(.subheadline).foregroundStyle(.secondary)
                             .accessibilityIdentifier("sleepingStatus")
                     } else {
                         outingButton
-                        if let trip = p.expeditions?.active, let stop = trip.nextStop { activeOutingCard(trip, stop) }
                     }
                     if p.sleeping {
                         Button { store.act(.sleep) } label: {
@@ -868,6 +835,7 @@ struct HomeView: View {
                             .padding(14).frame(maxWidth: .infinity, minHeight: 48)
                             .background(FieldGuide.panel(18))
                         }.buttonStyle(.plain).accessibilityIdentifier("careMenu")
+                        if let trip = p.expeditions?.active, let stop = trip.nextStop { activeOutingCard(trip, stop) }
                     }
                     if store.storageError {
                         VStack(alignment: .leading, spacing: 8) {
@@ -883,13 +851,14 @@ struct HomeView: View {
                     }
                 }.padding(16).frame(maxWidth: 610)
                     .frame(maxWidth: .infinity)
-            }.background(FieldGuide.paper.ignoresSafeArea()).navigationTitle("Pebble Pal").navigationBarTitleDisplayMode(.inline)
+            }.background(FieldGuide.paper.ignoresSafeArea()).navigationTitle(p.name).navigationBarTitleDisplayMode(.inline)
                 .toolbar(p.sleeping ? .hidden : .visible, for: .tabBar)
                 .toolbar {
                     if !p.sleeping {
-                    ToolbarItem(placement:.topBarLeading) { Button("Rename") { draft = p.name; rename = true }.disabled(p.sleeping) }
                     ToolbarItem(placement:.topBarTrailing) {
                         Menu {
+                            Button("Rename") { draft = p.name; rename = true }
+                            Button("Getting started") { showHelp = true }.accessibilityIdentifier("homeHelp")
                             Button(store.sound ? "Turn sound effects off" : "Turn sound effects on") { store.toggleSounds() }
                             Button(store.music ? "Turn ambient music off" : "Turn ambient music on") { store.toggleMusic() }
                             Menu {
@@ -1020,7 +989,7 @@ struct HomeView: View {
             : [GridItem(.adaptive(minimum: 105), spacing: 9)]
     }
     @ViewBuilder private var fieldNotesLabel: some View {
-        let label = Text("FIELD NOTES").font(.caption.weight(.semibold)).tracking(2)
+        let label = Text("Level \(p.level) · \(p.age) days together").font(.caption)
             .foregroundStyle(.secondary)
 #if DEBUG
         label.accessibilityIdentifier("fieldNotesTitle")
@@ -1029,7 +998,7 @@ struct HomeView: View {
                 store.toggleUnlockedVisit()
             })
 #else
-        label.accessibilityHidden(true)
+        label
 #endif
     }
 
@@ -1081,16 +1050,11 @@ struct HomeView: View {
 
     private func activeOutingCard(_ run: ExpeditionRun, _ stop: ExpeditionStop) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Exploring \(run.trail.title)", systemImage: run.trail.symbol)
-                .font(.system(.headline, design: .serif))
+            Text(stop.name).font(.headline)
                 .accessibilityIdentifier("homeExpeditionContext")
-            Text(stop.name).font(.title3.weight(.semibold))
-                .accessibilityIdentifier("homeExpeditionStop")
             Text("Stop \(run.stopIndex + 1) of \(run.trail.stops.count) · \(run.supplies) supplies · \(run.carried.count) finds")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .accessibilityIdentifier("homeExpeditionProgress")
-            ProgressView(value: Double(run.stopIndex), total: Double(run.trail.stops.count))
-                .accessibilityHidden(true)
             Text(stop.prompt).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             ForEach(stop.choices) { choice in
                 Button { store.chooseOuting(choice, run: run) } label: {

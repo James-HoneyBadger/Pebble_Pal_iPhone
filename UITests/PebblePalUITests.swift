@@ -38,7 +38,8 @@ final class PebblePalUITests: XCTestCase {
         app.launch()
         let message = app.staticTexts["petMessage"]
         XCTAssertTrue(message.waitForExistence(timeout: 15))
-        app.buttons["homeHelp"].tap()
+        app.buttons["Settings"].tap()
+        app.buttons["Getting started"].tap()
         XCTAssertTrue(app.navigationBars["Getting started"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         let pet = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pet ")).firstMatch
@@ -81,6 +82,7 @@ final class PebblePalUITests: XCTestCase {
     func testRenamePersistsAcrossLaunch() {
         let app = XCUIApplication()
         app.launch()
+        app.buttons["Settings"].tap()
         let rename = app.buttons["Rename"].firstMatch
         XCTAssertTrue(rename.waitForExistence(timeout: 15))
         rename.tap()
