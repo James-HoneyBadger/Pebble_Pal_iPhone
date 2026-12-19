@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ExpeditionView: View {
+    var onTrailStarted: () -> Void = {}
     @EnvironmentObject private var store: PetStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingCabinet = false
@@ -61,6 +62,7 @@ struct ExpeditionView: View {
             ForEach(ExpeditionTrail.allCases) { trail in
                 Button {
                     store.beginOuting(trail)
+                    if store.pet.expeditions?.active?.trail == trail { onTrailStarted() }
                 } label: {
                     HStack(spacing: 14) {
                         TrailPlate(trail: trail)

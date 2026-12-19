@@ -773,12 +773,13 @@ private struct PebbleTouchStyle: ButtonStyle {
 
 struct RootView: View {
     @EnvironmentObject var store: PetStore
+    @State private var selectedTab = 0
     var body: some View {
-        TabView {
-            HomeView().tabItem { Label("My Pal",systemImage:"heart.fill") }
-            NavigationStack { ExpeditionView() }.tabItem { Label("Outings",systemImage:"leaf.fill") }
-            CustomizeView().tabItem { Label("Style",systemImage:"paintpalette.fill") }
-            JournalView().tabItem { Label("Journal",systemImage:"book.fill") }
+        TabView(selection: $selectedTab) {
+            HomeView().tabItem { Label("My Pal",systemImage:"heart.fill") }.tag(0)
+            NavigationStack { ExpeditionView(onTrailStarted: { selectedTab = 0 }) }.tabItem { Label("Outings",systemImage:"leaf.fill") }.tag(1)
+            CustomizeView().tabItem { Label("Style",systemImage:"paintpalette.fill") }.tag(2)
+            JournalView().tabItem { Label("Journal",systemImage:"book.fill") }.tag(3)
         }.tint(FieldGuide.moss)
     }
 }
@@ -790,8 +791,6 @@ struct HomeView: View {
     @State private var reset = false
     @State private var showVitals = false
     @State private var showCare = false
-    @State private var showOutingActions = false
-    @State private var showExpeditions = false
     @State private var showHelp = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var p: Pet { store.pet }
@@ -850,8 +849,8 @@ struct HomeView: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                             .accessibilityIdentifier("sleepingStatus")
                     } else {
-                        if let trip = p.expeditions?.active, let stop = trip.nextStop { activeOutingCard(trip, stop) }
                         outingButton
+                        if let trip = p.expeditions?.active, let stop = trip.nextStop { activeOutingCard(trip, stop) }
                     }
                     if p.sleeping {
                         Button { store.act(.sleep) } label: {
@@ -886,7 +885,6 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity)
             }.background(FieldGuide.paper.ignoresSafeArea()).navigationTitle("Pebble Pal").navigationBarTitleDisplayMode(.inline)
                 .toolbar(p.sleeping ? .hidden : .visible, for: .tabBar)
-                .navigationDestination(isPresented: $showExpeditions) { ExpeditionView() }
                 .toolbar {
                     if !p.sleeping {
                     ToolbarItem(placement:.topBarLeading) { Button("Rename") { draft = p.name; rename = true }.disabled(p.sleeping) }
@@ -1093,16 +1091,6 @@ struct HomeView: View {
                 .accessibilityIdentifier("homeExpeditionProgress")
             ProgressView(value: Double(run.stopIndex), total: Double(run.trail.stops.count))
                 .accessibilityHidden(true)
-            Button {
-                showOutingActions.toggle()
-            } label: {
-                HStack {
-                    Text(showOutingActions ? "Hide choices" : "Choose next step").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Image(systemName: showOutingActions ? "chevron.up" : "chevron.down")
-                }.frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.bordered).accessibilityIdentifier("homeExpeditionActions")
-            if showOutingActions {
             Text(stop.prompt).font(.subheadline).fixedSize(horizontal: false, vertical: true)
             ForEach(stop.choices) { choice in
                 Button { store.chooseOuting(choice, run: run) } label: {
@@ -1118,8 +1106,6 @@ struct HomeView: View {
             Button { store.endOuting(run) } label: {
                 Label("Return home", systemImage: "house").frame(minHeight: 44)
             }.buttonStyle(.bordered).accessibilityIdentifier("homeExpeditionReturn")
-            }
-
         }
         .padding(15).frame(maxWidth: .infinity, alignment: .leading)
         .background(FieldGuide.panel(18))
@@ -1127,43 +1113,40 @@ struct HomeView: View {
 
     private var outingButton: some View {
         let trip = p.expeditions?.active
-        let first = trip == nil && p.expeditions?.report == nil && (p.expeditions?.finds.isEmpty ?? true)
-        let hasFinds = !(p.expeditions?.finds.isEmpty ?? true)
-        let allFound = p.expeditions?.finds.count == ExpeditionFind.allCases.count
-        let title = trip != nil ? "Continue your outing"
-            : allFound ? "Revisit a favorite trail"
-            : hasFinds ? "Find another keepsake" : "Find your first keepsake"
-        let hint = trip.map { "Back to \($0.trail.title)" }
-            ?? (first ? "Take a short walk along Willow Creek"
-                : hasFinds ? "Try a different trail or take a new path" : "Choose a trail and bring a find home")
-        return Button {
-            if first { store.beginOuting(.creek) }
-            showExpeditions = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: trip == nil ? "leaf.fill" : "map.fill")
-                    .font(.title3)
-                    .frame(width: 40, height: 40)
-                    .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(.headline, design: .serif))
-                    Text(hint).font(.subheadline).opacity(0.88)
+        return Menu {
+            if let trip {
+                Button("Return home", systemImage: "house") { store.endOuting(trip) }
+            }
+            ForEach(ExpeditionTrail.allCases) { trail in
+                Button {
+                    if let trip {
+                        guard trip.trail != trail else { return }
+                        store.endOuting(trip)
+                    }
+                    store.beginOuting(trail)
+                } label: {
+                    Label(trip != nil && trip?.trail != trail ? "Finish here and go to " + trail.title : trail.title,
+                          systemImage: trip?.trail == trail ? "checkmark" : trail.symbol)
                 }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 2)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
+                .accessibilityIdentifier("homeLocation-" + trail.rawValue)
+                .disabled(trip?.trail == trail)
+            }
+        } label: {
+            HStack {
+                Label("Location: " + (trip?.trail.title ?? "Home"), systemImage: "map")
+                    .font(.headline)
+                Spacer()
+                Image(systemName: "chevron.down").accessibilityHidden(true)
             }
             .padding(13)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .foregroundStyle(.white)
             .background(FieldGuide.moss, in: RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeOuting")
-        .accessibilityLabel(title)
-        .accessibilityHint(hint)
+        .accessibilityLabel("Location: " + (trip?.trail.title ?? "Home"))
+        .accessibilityHint("Choose a location; finishing an outing keeps your finds")
     }
 
     private func stat(_ title: String, _ icon: String, _ value: Double, _ color: Color) -> some View {

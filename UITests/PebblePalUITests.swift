@@ -113,10 +113,12 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pet Rocky"].waitForExistence(timeout: 6))
         let start = app.buttons["homeOuting"]
         XCTAssertTrue(start.waitForExistence(timeout: 5))
-        XCTAssertEqual(start.label, "Find your first keepsake")
+        XCTAssertEqual(start.label, "Location: Home")
         capture(app, named: "Pebble Pal 2 — First welcome")
         start.tap()
-        XCTAssertTrue(app.navigationBars["Expeditions"].waitForExistence(timeout: 6))
+        app.buttons["Willow Creek"].tap()
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].waitForExistence(timeout: 6))
+        openExpeditions(in: app)
         let choice = app.buttons["expeditionChoice-bridge"]
         XCTAssertTrue(choice.isHittable, "The first trail choice should be visible without scrolling")
         let hint = app.buttons["expeditionHintButton"]
@@ -134,8 +136,9 @@ final class PebblePalUITests: XCTestCase {
         app.launch()
         let resume = app.buttons["homeOuting"]
         XCTAssertTrue(resume.waitForExistence(timeout: 6))
-        XCTAssertEqual(resume.label, "Continue your outing")
-        resume.tap()
+        XCTAssertEqual(resume.label, "Location: Willow Creek")
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].waitForExistence(timeout: 5))
+        openExpeditions(in: app)
         XCTAssertTrue(app.staticTexts["expeditionProgress"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["expeditionProgress"].label.contains("Stop 2"))
 
@@ -210,8 +213,7 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Games with your pal"].exists)
         app.tabBars.buttons["Outings"].tap()
         tapVisible(app.buttons["expeditionTrail-cove"], in: app)
-        XCTAssertTrue(app.staticTexts["expeditionProgress"].waitForExistence(timeout: 6))
-        app.tabBars.buttons["My Pal"].tap()
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].waitForExistence(timeout: 6))
         let habitat = app.descendants(matching: .any)["homeHabitatContext"].firstMatch
         XCTAssertTrue(habitat.waitForExistence(timeout: 6))
         XCTAssertEqual(habitat.label, "Outing habitat: Driftwood Cove")
@@ -220,7 +222,6 @@ final class PebblePalUITests: XCTestCase {
         let progress = app.staticTexts["homeExpeditionProgress"]
         XCTAssertTrue(progress.label.contains("Stop 1"))
         capture(app, named: "Outing visibly changes main habitat")
-        tapVisible(app.descendants(matching: .any)["homeExpeditionActions"].firstMatch, in: app)
         tapVisible(app.buttons["homeExpeditionChoice-shells"], in: app)
         XCTAssertTrue(progress.label.contains("Stop 2"))
         XCTAssertTrue(progress.label.contains("5 supplies"))
@@ -230,7 +231,6 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertTrue(progress.waitForExistence(timeout: 8))
         XCTAssertTrue(progress.label.contains("Stop 2"))
         XCTAssertEqual(habitat.label, "Outing habitat: Driftwood Cove")
-        tapVisible(app.descendants(matching: .any)["homeExpeditionActions"].firstMatch, in: app)
         tapVisible(app.buttons["homeExpeditionReturn"], in: app)
         XCTAssertFalse(context.exists)
         XCTAssertEqual(habitat.label, "Habitat: Meadow")
