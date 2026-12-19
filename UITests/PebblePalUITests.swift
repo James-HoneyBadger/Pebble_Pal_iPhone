@@ -259,7 +259,10 @@ final class PebblePalUITests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["End visit"].exists)
         app.buttons["Done"].tap()
-        app.tabBars.buttons["My Pal"].tap()
+        let home = app.tabBars.buttons["My Pal"]
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"hittable == true"), object:home)],timeout:10), .completed)
+        home.tap()
+        XCTAssertTrue(pet.waitForExistence(timeout: 10))
         XCTAssertEqual(pet.label, original)
         app.terminate(); app.launch()
         XCTAssertTrue(pet.waitForExistence(timeout: 8))
