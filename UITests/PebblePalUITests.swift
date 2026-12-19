@@ -245,6 +245,37 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Games with your pal"].exists)
     }
 
+    func testHomeLocationSwitchPreservesFinds() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["Settings"].tap()
+        app.buttons["Reset pet"].firstMatch.tap()
+        app.buttons["Reset pet"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Pet Rocky"].waitForExistence(timeout: 8))
+        let location = app.buttons["homeOuting"]
+        tapVisible(location, in: app)
+        app.buttons["Driftwood Cove"].tap()
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].waitForExistence(timeout: 8))
+        XCTAssertEqual(location.label, "Location: Driftwood Cove")
+        tapVisible(app.buttons["homeExpeditionChoice-shells"], in: app)
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].label.contains("1 finds"))
+        // Switching is explicit; the prior find must survive.
+        for _ in 0..<4 where !location.isHittable { app.swipeDown() }
+        XCTAssertTrue(location.isHittable)
+        location.tap()
+        app.buttons["Finish here and go to Willow Creek"].tap()
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].waitForExistence(timeout: 8))
+        XCTAssertEqual(location.label, "Location: Willow Creek")
+        XCTAssertTrue(app.staticTexts["homeExpeditionProgress"].label.contains("Stop 1"))
+        let keepsake = app.descendants(matching:.any)["homeKeepsake"].firstMatch
+        XCTAssertTrue(keepsake.waitForExistence(timeout: 8))
+        XCTAssertEqual(keepsake.label, "On display: Pearl shell")
+        app.terminate(); app.launch()
+        XCTAssertTrue(location.waitForExistence(timeout: 8))
+        XCTAssertEqual(location.label, "Location: Willow Creek")
+        XCTAssertEqual(keepsake.label, "On display: Pearl shell")
+    }
+
     func testNearbyIsOptInAndDoesNotAlterPet() {
         let app = XCUIApplication()
         app.launch()
