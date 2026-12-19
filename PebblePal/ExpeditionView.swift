@@ -11,6 +11,9 @@ struct ExpeditionView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if !store.pet.sleeping {
+                    Button { showingNearby = true } label: { Label("Nearby pals", systemImage: "person.2") }.buttonStyle(.bordered).accessibilityIdentifier("nearbyPals")
+                }
                 if store.pet.sleeping {
                     Label("Your pal is asleep. Wake your pal on My Pal to continue.", systemImage: "moon.stars.fill")
                         .font(.headline).accessibilityIdentifier("outingSleepPaused")
@@ -19,7 +22,6 @@ struct ExpeditionView: View {
                 } else {
                     if let report = progress.report { recap(report) }
                     trailPicker
-                    Button { showingNearby = true } label: { Label("Nearby pals", systemImage: "person.2") }.buttonStyle(.bordered).accessibilityIdentifier("nearbyPals")
                     notebook
                 }
                 cabinetButton
