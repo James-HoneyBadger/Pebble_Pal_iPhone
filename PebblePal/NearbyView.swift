@@ -17,6 +17,7 @@ import MultipeerConnectivity
     private var ownPal: NearbyPal?
     private var timeout: Task<Void,Never>?
     private let service: String
+    var isConnecting: Bool { expectedPeer != nil && peerPal == nil }
     init(service: String = "pebble-pal-v2") { self.service = service; super.init() }
 
     func start(_ role: NearbyRole, pal: NearbyPal) {
@@ -171,59 +172,135 @@ struct NearbyView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @StateObject private var visit = NearbySession()
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    if visit.role == nil {
-                        Button("Host a visit") { visit.start(.host,pal:pal) }.accessibilityIdentifier("nearbyHost")
-                        Button("Join a friend") { visit.start(.guest,pal:pal) }.accessibilityIdentifier("nearbyJoin")
-                        Text(visit.status).accessibilityIdentifier("nearbyStatus")
-                        Text("Optional local visits share only your pal's nickname and look. No account, internet service, or shared save.")
-                            .font(.subheadline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let friend = visit.peerPal {
+                        connected(friend)
                     } else if let pending = visit.pendingPeer {
-                        Text("Invitation from " + pending.displayName)
-                        Button("Accept invitation") { visit.answer(true) }
-                        Button("Decline invitation",role:.cancel) { visit.answer(false) }
-                    } else if visit.role == .guest && visit.peerPal == nil {
-                        ForEach(visit.peers,id:\.self) { peer in Button(peer.displayName) { visit.invite(peer) } }
-                    }
-                    if visit.role != nil {
-                        Text(visit.status).accessibilityIdentifier("nearbyStatus")
-                        Button("End visit",role:.destructive) { visit.stop() }
-                    }
-                }
-                if let friend = visit.peerPal {
-                    Section("Meet " + friend.nickname) {
-                        Text(friend.skin + " · " + friend.accessory)
-                        Button("Wave") { visit.gesture(.wave) }
-                        Button("Smile") { visit.gesture(.smile) }
-                        Button("Friendly pat") { visit.gesture(.friendlyPat) }
-                    }
-                    Section("Cooperative outing") {
-                        if let run = visit.outing {
-                            Text(run.trail.title)
-                            Text("\(run.choices.count)/\(run.trail.stops.count) stops · \(run.supplies) supplies")
-                            if run.completed { Text("A lovely walk together! Finds: " + run.finds.map(\.name).joined(separator:", ")) }
-                            else {
-                                Text(run.nextRole == visit.role ? "Your turn" : "Your friend's turn")
-                                ForEach(run.trail.stops[run.choices.count].choices) { choice in
-                                    Button(choice.title) { visit.choose(choice) }
-                                        .disabled(run.nextRole != visit.role || run.supplies+choice.supplyChange < 0)
-                                }
+                        heading("A friend wants to visit", icon: "person.crop.circle.badge.plus")
+                        Text("Invitation from " + pending.displayName).font(.headline)
+                        primary("Accept invitation", icon: "checkmark") { visit.answer(true) }
+                        Button("Decline invitation", role: .cancel) { visit.answer(false) }
+                            .buttonStyle(.bordered)
+                    } else if visit.isConnecting {
+                        heading("Connecting…", icon: "link")
+                        ProgressView()
+                        Text("Wait for your friend to accept the invitation.")
+                    } else if visit.role == .host {
+                        heading("Waiting for your friend", icon: "person.2")
+                        Text(visit.status).font(.headline).accessibilityIdentifier("nearbyStatus")
+                        Text("On their phone, choose Join a friend, then select your code. Accept the invitation when it appears.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if visit.role == .guest {
+                        heading("Find your friend", icon: "magnifyingglass")
+                        if visit.peers.isEmpty {
+                            ProgressView("Looking nearby…")
+                            Text("Ask your friend to choose Host a visit. Keep both phones awake and allow Local Network access.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        } else {
+                            Text("Select the code shown on your friend's phone.").font(.subheadline)
+                            ForEach(visit.peers,id:\.self) { peer in
+                                primary(peer.displayName, icon: "person.crop.circle") { visit.invite(peer) }
                             }
                         }
-                        if visit.role == .host && (visit.outing == nil || visit.outing?.completed == true) {
-                            ForEach(ExpeditionTrail.allCases) { trail in Button(trail.title) { visit.begin(trail) } }
-                        }
-                        Text("Shared outings are just for this visit. They never alter either player's saved pet.").font(.caption)
+                    } else {
+                        heading("Play together", icon: "person.2.fill")
+                        Text("One phone hosts. The other joins.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        primary("Host a visit", icon: "person.crop.circle.badge.plus") { visit.start(.host, pal: pal) }
+                            .accessibilityIdentifier("nearbyHost")
+                        primary("Join a friend", icon: "person.2") { visit.start(.guest, pal: pal) }
+                            .accessibilityIdentifier("nearbyJoin")
+                        Text(visit.status).font(.subheadline).accessibilityIdentifier("nearbyStatus")
+                        Text("Optional nearby play shares only your pal's nickname, look and visit actions. No account or shared save.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if visit.role != nil {
+                        Button(visit.peerPal == nil ? "Cancel" : "End visit", role: .destructive) { visit.stop() }
+                            .buttonStyle(.bordered).accessibilityIdentifier("nearbyEnd")
                     }
                 }
+                .padding(20)
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
             .navigationTitle("Nearby pals")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button("Done") { visit.stop(); dismiss() } } }
             .onDisappear { visit.stop() }
             .onChange(of:phase) { _,state in if state == .background { visit.stop("Visit ended when the app left the foreground.") } }
         }
+    }
+
+    private func heading(_ label: String, icon: String) -> some View {
+        Label(label, systemImage: icon)
+            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+    }
+
+    private func primary(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(label, systemImage: icon)
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 9)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private func connected(_ friend: NearbyPal) -> some View {
+        Label("Connected to " + friend.nickname, systemImage: "checkmark.circle.fill")
+            .font(.title2.bold()).foregroundStyle(.green)
+            .accessibilityIdentifier("nearbyConnected")
+            .accessibilityAddTraits(.isHeader)
+        if let run = visit.outing {
+            heading(run.trail.title, icon: "map")
+            Text("\(run.choices.count)/\(run.trail.stops.count) stops · \(run.supplies) supplies")
+                .font(.subheadline).accessibilityIdentifier("nearbyProgress")
+            if run.completed {
+                Text("A lovely walk together! Finds: " + run.finds.map(\.name).joined(separator: ", "))
+                    .font(.headline).accessibilityIdentifier("nearbyResult")
+            } else {
+                let yours = run.nextRole == visit.role
+                Label(yours ? "Your turn" : "Waiting for your friend", systemImage: yours ? "hand.tap" : "hourglass")
+                    .font(.headline).accessibilityIdentifier("nearbyTurn")
+                let stop = run.trail.stops[run.choices.count]
+                Text(stop.title).font(.headline)
+                ForEach(stop.choices) { choice in
+                    primary(choice.title, icon: "arrow.right") { visit.choose(choice) }
+                        .disabled(!yours || run.supplies + choice.supplyChange < 0)
+                }
+            }
+        }
+        if visit.outing == nil || visit.outing?.completed == true {
+            if visit.role == .host {
+                primary(visit.outing == nil ? "Start a shared walk" : "Walk together again", icon: "figure.walk") { visit.begin(.creek) }
+                    .accessibilityIdentifier("nearbyStartWalk")
+                Menu("Other trails") {
+                    ForEach(ExpeditionTrail.allCases) { trail in Button(trail.title) { visit.begin(trail) } }
+                }
+                .buttonStyle(.bordered)
+            } else {
+                Text(visit.outing == nil ? "Your friend will start the walk." : "Your friend can start another walk.")
+                    .font(.headline)
+            }
+        }
+        Divider()
+        Text("Say hello").font(.headline)
+        ViewThatFits {
+            HStack { gestures }
+            VStack(alignment:.leading) { gestures }
+        }
+        Text(visit.status).font(.subheadline).accessibilityIdentifier("nearbyStatus")
+        Text("Visits never change either pal's saved progress.").font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var gestures: some View {
+        Button("Wave") { visit.gesture(.wave) }.buttonStyle(.bordered)
+        Button("Smile") { visit.gesture(.smile) }.buttonStyle(.bordered)
+        Button("Friendly pat") { visit.gesture(.friendlyPat) }.buttonStyle(.bordered)
     }
 }
