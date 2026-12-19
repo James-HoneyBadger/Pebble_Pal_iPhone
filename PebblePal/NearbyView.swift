@@ -268,7 +268,7 @@ struct NearbyView: View {
                 Label(yours ? "Your turn" : "Waiting for your friend", systemImage: yours ? "hand.tap" : "hourglass")
                     .font(.headline).accessibilityIdentifier("nearbyTurn")
                 let stop = run.trail.stops[run.choices.count]
-                Text(stop.title).font(.headline)
+                Text(stop.name).font(.headline)
                 ForEach(stop.choices) { choice in
                     primary(choice.title, icon: "arrow.right") { visit.choose(choice) }
                         .disabled(!yours || run.supplies + choice.supplyChange < 0)
