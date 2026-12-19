@@ -63,8 +63,14 @@ final class PebblePalUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Settings"].exists)
         XCTAssertFalse(app.buttons["Rename"].exists)
         XCTAssertFalse(app.tabBars.buttons["Outings"].isHittable)
-        sleep.tap()
-        XCTAssertTrue(app.buttons["carePolish"].waitForExistence(timeout: 6))
+        tapVisible(sleep, in: app)
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6), "Wake must restore navigation")
+        XCTAssertFalse(app.staticTexts["sleepingStatus"].exists)
+        // At accessibility sizes the grid is taller than the viewport; prove Polish is reachable.
+        let polish = app.buttons["carePolish"]
+        for _ in 0..<4 where !polish.isHittable { app.swipeDown() }
+        for _ in 0..<6 where !polish.isHittable { app.swipeUp() }
+        XCTAssertTrue(polish.isHittable, "Wake must restore reachable care controls")
         app.tabBars.buttons["Style"].tap()
         XCTAssertTrue(app.navigationBars["Style"].exists)
         let hat = app.buttons["styleOption-Top Hat"]
@@ -250,9 +256,15 @@ final class PebblePalUITests: XCTestCase {
     func testHomeLocationSwitchPreservesFinds() {
         let app = XCUIApplication()
         app.launch()
-        app.buttons["Settings"].tap()
-        app.buttons["Reset pet"].firstMatch.tap()
-        app.buttons["Reset pet"].firstMatch.tap()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "Home must have awake navigation")
+        settings.tap()
+        let reset = app.buttons["Reset pet"].firstMatch
+        for _ in 0..<5 where !reset.isHittable { app.swipeUp() }
+        XCTAssertTrue(reset.isHittable, "Settings reset must be reachable at every text size")
+        reset.tap()
+        XCTAssertTrue(reset.waitForExistence(timeout: 6))
+        reset.tap()
         XCTAssertTrue(app.buttons["Pet Rocky"].waitForExistence(timeout: 8))
         let location = app.buttons["homeOuting"]
         tapVisible(location, in: app)
