@@ -252,7 +252,11 @@ final class PebblePalUITests: XCTestCase {
         app.tabBars.buttons["Outings"].tap()
         tapVisible(app.buttons["nearbyPals"], in: app)
         XCTAssertTrue(app.navigationBars["Nearby pals"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["nearbyHost"].exists && app.buttons["nearbyJoin"].exists)
+        for control in ["nearbyHost", "nearbyJoin"] {
+            let button = app.buttons[control]
+            for _ in 0..<4 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.isHittable, "\(control) must be reachable at every text size")
+        }
         XCTAssertFalse(app.buttons["End visit"].exists)
         app.buttons["Done"].tap()
         app.tabBars.buttons["My Pal"].tap()

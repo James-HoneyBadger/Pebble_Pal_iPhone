@@ -175,12 +175,12 @@ struct NearbyView: View {
         NavigationStack {
             List {
                 Section {
-                    Text(visit.status).accessibilityIdentifier("nearbyStatus")
                     if visit.role == nil {
-                        Text("Optional local visits share only your pal's nickname and look. No account, internet service, or shared save.")
-                            .font(.subheadline)
                         Button("Host a visit") { visit.start(.host,pal:pal) }.accessibilityIdentifier("nearbyHost")
                         Button("Join a friend") { visit.start(.guest,pal:pal) }.accessibilityIdentifier("nearbyJoin")
+                        Text(visit.status).accessibilityIdentifier("nearbyStatus")
+                        Text("Optional local visits share only your pal's nickname and look. No account, internet service, or shared save.")
+                            .font(.subheadline)
                     } else if let pending = visit.pendingPeer {
                         Text("Invitation from " + pending.displayName)
                         Button("Accept invitation") { visit.answer(true) }
@@ -188,7 +188,10 @@ struct NearbyView: View {
                     } else if visit.role == .guest && visit.peerPal == nil {
                         ForEach(visit.peers,id:\.self) { peer in Button(peer.displayName) { visit.invite(peer) } }
                     }
-                    if visit.role != nil { Button("End visit",role:.destructive) { visit.stop() } }
+                    if visit.role != nil {
+                        Text(visit.status).accessibilityIdentifier("nearbyStatus")
+                        Button("End visit",role:.destructive) { visit.stop() }
+                    }
                 }
                 if let friend = visit.peerPal {
                     Section("Meet " + friend.nickname) {
