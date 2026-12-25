@@ -2,7 +2,7 @@
 
 A pocket pet rock by James Temple. Name your rock, care for it, play mini-games, unlock accessories and keep a journal.
 
-The native SwiftUI edition is a personal project based on the separate MIT-licensed [PebblePal project](https://github.com/HoneyBadgerUniverseLLC/PebblePal). The original copyright and license remain in LICENSE.
+The native SwiftUI edition is a personal project based on the separate MIT-licensed [PebblePal project](https://github.com/HoneyBadgerUniverseLLC/PebblePal). The original upstream LLC copyright and MIT grant remain in [LICENSE](LICENSE). James Temple's independently authored Apple-edition contributions are also MIT-licensed; see [NOTICE.md](NOTICE.md).
 
 ## Build
 
