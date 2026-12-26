@@ -10,7 +10,7 @@ The native SwiftUI edition is a personal project based on the separate MIT-licen
 
 ## Build
 
-Open `PebblePal.xcodeproj` in Xcode. Select the PebblePal scheme and an iPhone running iOS 17 or newer. The release bundle identifier is `com.jamestemple.pebblepal`. The older Capacitor baseline is retained for reference; it is not the native release target.
+Open `PebblePal.xcodeproj` in Xcode. Select the PebblePal scheme and an iPhone running iOS 17 or newer. The release bundle identifier is `com.jamestemple.pebblepal`. The older Capacitor baseline (in `www/`) is retained for reference; it is not the native release target. GitHub language statistics exclude only this legacy web tree so they describe the native application; the legacy source and its tests remain in the repository.
 
 Run the model tests:
 
@@ -21,6 +21,6 @@ swiftc PebblePal/Pet.swift Tests/main.swift -o /tmp/pebble-tests
 
 ## Distribution
 
-Version 1.0 is being prepared for the App Store at a planned US price of $3.99, with no ads, subscriptions, accounts or in-app purchases. See PRIVACY.md and REVIEW.md. Approval and availability are pending.
+[Available on the App Store](https://apps.apple.com/us/app/pebble-pal/id6847649774). Store availability and release details are maintained by Apple. See [PRIVACY.md](PRIVACY.md) and [REVIEW.md](REVIEW.md) for project documentation.
 
 [App support](https://honeybadgeruniverse.com/apps/pebble-pal/support.html) · [Privacy policy](https://honeybadgeruniverse.com/apps/pebble-pal/privacy.html)

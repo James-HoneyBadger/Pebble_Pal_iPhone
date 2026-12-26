@@ -1,0 +1,2 @@
+# Historical Capacitor web baseline; not the native SwiftUI release target.
+www/** -linguist-detectable
