@@ -1,0 +1,32 @@
+name: Apple build and model checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Native Swift model tests
+        run: |
+          xcrun --sdk macosx swiftc PebblePal/Pet.swift Tests/main.swift -o "$RUNNER_TEMP/pebble-tests"
+          "$RUNNER_TEMP/pebble-tests"
+      - name: Build unsigned native iOS application
+        run: |
+          xcodebuild -project PebblePal.xcodeproj -scheme PebblePal \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/PebblePalDerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Verify built application
+        run: test -d "$RUNNER_TEMP/PebblePalDerivedData/Build/Products/Debug-iphonesimulator/PebblePal.app"
