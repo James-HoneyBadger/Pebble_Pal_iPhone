@@ -19,6 +19,10 @@ swiftc PebblePal/Pet.swift Tests/main.swift -o /tmp/pebble-tests
 /tmp/pebble-tests
 ```
 
+## Native Apple platform previews
+
+The development branch adds native Watch and Vision Pro targets for the next update. See [platform features, simulator captures and qualification](docs/native-platforms/README.md). Each has its own local pet; synchronization is not implemented. The approved iPhone release remains unchanged.
+
 ## Distribution
 
 [Available on the App Store](https://apps.apple.com/us/app/pebble-pal/id6847649774). Store availability and release details are maintained by Apple. See [PRIVACY.md](PRIVACY.md) and [REVIEW.md](REVIEW.md) for project documentation.
