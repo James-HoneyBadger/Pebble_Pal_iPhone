@@ -1,7 +1,7 @@
 # Pebble Pal for iPhone
 
 <!-- hbu-portfolio-badges -->
-[![License](https://img.shields.io/github/license/James-HoneyBadger/Pebble_Pal_iPhone)](https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/blob/main/LICENSE)
+[![Apple build](https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/actions/workflows/apple-build.yml/badge.svg?branch=main)](https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/actions/workflows/apple-build.yml) [![License](https://img.shields.io/github/license/James-HoneyBadger/Pebble_Pal_iPhone)](https://github.com/James-HoneyBadger/Pebble_Pal_iPhone/blob/main/LICENSE)
 <!-- /hbu-portfolio-badges -->
 
 A pocket pet rock by James Temple. Name your rock, care for it, play mini-games, unlock accessories and keep a journal.
